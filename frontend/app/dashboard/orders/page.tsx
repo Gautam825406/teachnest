@@ -182,7 +182,51 @@ export default function OrdersPage() {
       {loading ? <Loading /> : orders.length === 0 ? (
         <EmptyState title={view === "deactivated" ? "No deactivated courses" : "No orders yet"} subtitle={view === "deactivated" ? "Deactivated course orders will appear here." : "Orders will appear here once students make a purchase."} />
       ) : (
-        <Card className="overflow-x-auto">
+        <>
+        {/* Phones and tablets: one card per order */}
+        <ul className="space-y-3 lg:hidden">
+          {orders.map((o) => {
+            const st = String(o.status || "—").toUpperCase();
+            const cfId = String((o as AnyRecord).cashfree_order_id || "");
+            const pStatus = String((o as AnyRecord).payment_status || "");
+            const lookedUp = payInfo[String(o.id)];
+            return (
+              <li key={String(o.id)} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-stone-900">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="truncate text-[15px] font-semibold text-stone-900 dark:text-stone-100">{studentName(o)}</p>
+                    <p className="text-[13px] text-stone-500 dark:text-stone-400">{contactOf(o)}</p>
+                  </div>
+                  <div className="shrink-0 text-right">
+                    <p className="text-[16px] font-bold tabular-nums text-stone-900 dark:text-stone-100">{formatINR(amountOf(o))}</p>
+                    <Badge tone={st === "SUCCESS" ? "green" : st === "PENDING" ? "amber" : "slate"}>{String(o.status || "—")}</Badge>
+                  </div>
+                </div>
+                <p className="mt-2 line-clamp-2 text-[13px] text-stone-700 dark:text-stone-300">{itemsOf(o)}</p>
+                <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-stone-500 dark:text-stone-400">
+                  <span>{formatDate(dateOf(o))}</span>
+                  <span className="font-mono">{String(o.transaction_id || o.id)}</span>
+                  {lookedUp ? <span>{lookedUp}</span> : (cfId || pStatus) ? <span className="font-mono">{cfId || "—"}{pStatus ? ` • ${pStatus}` : ""}</span> : null}
+                </div>
+                {view === "all" ? (
+                  <div className="mt-3 grid grid-cols-3 gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
+                    {!lookedUp && !cfId && !pStatus && (
+                      <Button variant="secondary" className="col-span-3" onClick={() => checkPayment(o)} disabled={payChecking === String(o.id)}>
+                        {payChecking === String(o.id) ? "Checking..." : "Check payment"}
+                      </Button>
+                    )}
+                    <Button variant="secondary" onClick={() => { setTransferOrder(o); setTransferTo(""); setActionError(null); }}>Transfer</Button>
+                    <Button variant="secondary" onClick={() => { setRefundOrder(o); setRefundReason(""); setActionError(null); }}>Refund</Button>
+                    <Button variant="ghost" className="text-red-600 dark:text-red-400" onClick={() => { setDeactivateOrder(o); setActionError(null); }}>Deactivate</Button>
+                  </div>
+                ) : (
+                  <p className="mt-3 border-t border-stone-100 pt-3 text-[13px] text-stone-500 dark:border-stone-800">Deactivated</p>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <Card className="hidden overflow-x-auto lg:block">
           <table className="w-full min-w-[1050px] text-left text-sm">
             <thead className="border-b border-stone-200 bg-stone-50 dark:border-stone-800 dark:bg-stone-800">
               <tr>
@@ -235,8 +279,9 @@ export default function OrdersPage() {
             </tbody>
           </table>
         </Card>
+        </>
       )}
-      <div className="mt-6 flex items-center justify-center gap-3 text-sm">
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3 text-sm">
         <Button variant="secondary" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>Previous</Button>
         <span>Page {page} of {totalPages} • {total} orders</span>
         <Button variant="secondary" disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)}>Next</Button>

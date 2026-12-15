@@ -237,6 +237,8 @@ export default function WebsiteEditorPage() {
   const [saved, setSaved] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [tab, setTab] = useState<"sections" | "settings">("sections");
+  // Phones and tablets show the editor OR the preview; wide screens show both.
+  const [view, setView] = useState<"edit" | "preview">("edit");
   const [adding, setAdding] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -318,7 +320,7 @@ export default function WebsiteEditorPage() {
       {/* Top bar */}
       <div className="flex flex-wrap items-center gap-3">
         <div className="mr-auto min-w-0">
-          <h1 className="flex items-center gap-2 text-xl font-semibold text-stone-900 dark:text-stone-50"><Globe size={20} className="text-brand-700 dark:text-brand-300" /> Website</h1>
+          <h1 className="flex items-center gap-2 text-xl font-semibold text-stone-900 max-lg:sr-only dark:text-stone-50"><Globe size={20} className="text-brand-700 dark:text-brand-300" /> Website</h1>
           <p className="mt-0.5 truncate text-sm text-stone-500 dark:text-stone-400">
             Your public page and student login.{" "}
             {site.published ? (
@@ -326,26 +328,55 @@ export default function WebsiteEditorPage() {
             ) : <span className="font-medium text-amber-700 dark:text-amber-400">Not published — visitors can&apos;t see it.</span>}
           </p>
         </div>
-        {dirty && <span className="text-xs font-medium text-amber-700 dark:text-amber-400">Unsaved changes</span>}
-        {dirty && <Button variant="ghost" onClick={() => site && apply(site)} disabled={saving}>Discard</Button>}
+        {dirty && <span className="text-xs font-medium text-amber-700 max-lg:hidden dark:text-amber-400">Unsaved changes</span>}
+        {dirty && <Button variant="ghost" className="max-lg:hidden" onClick={() => site && apply(site)} disabled={saving}>Discard</Button>}
         <a href={liveUrl} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-2 rounded-lg border border-stone-300 bg-white px-3.5 text-sm font-medium text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800">
           <ExternalLink size={14} /> View site
         </a>
-        <Button onClick={save} disabled={saving || !dirty}>
+        <Button className="max-lg:hidden" onClick={save} disabled={saving || !dirty}>
           {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} {saving ? "Saving..." : "Save changes"}
         </Button>
       </div>
 
+      {/* Phones: floating save bar above the bottom tabs while there are unsaved edits */}
+      {dirty && (
+        <div className="app-sheet fixed inset-x-3 bottom-[calc(4.75rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-2 rounded-2xl bg-stone-900 p-2 pl-4 text-white shadow-2xl dark:bg-white dark:text-stone-900 lg:hidden" role="region" aria-label="Unsaved changes">
+          <span className="mr-auto text-sm font-medium">Unsaved changes</span>
+          <button type="button" className="tap h-10 rounded-xl px-3 text-sm font-medium text-white/80 dark:text-stone-600" onClick={() => site && apply(site)} disabled={saving}>Discard</button>
+          <button type="button" className="tap inline-flex h-10 items-center gap-1.5 rounded-xl bg-white px-4 text-sm font-semibold text-stone-900 disabled:opacity-60 dark:bg-stone-900 dark:text-white" onClick={save} disabled={saving}>
+            {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {saving ? "Saving..." : "Save"}
+          </button>
+        </div>
+      )}
+
       {error && <ErrorBox message={error} />}
       {toast && (
-        <p role="status" className="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg dark:bg-white dark:text-stone-900">
+        <p role="status" className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] right-4 z-50 lg:bottom-6 lg:right-6 flex items-center gap-2 rounded-lg bg-stone-900 px-4 py-2.5 text-sm font-medium text-white shadow-lg dark:bg-white dark:text-stone-900">
           <Check size={16} /> {toast}
         </p>
       )}
 
+      {/* Edit / Preview switch (below xl) */}
+      <div className="sticky top-[calc(3.5rem+env(safe-area-inset-top))] z-20 -mx-4 bg-stone-50/95 px-4 py-2 backdrop-blur dark:bg-stone-950/95 sm:-mx-6 sm:px-6 lg:top-14 xl:hidden">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-stone-200/70 p-1 dark:bg-stone-800" role="tablist" aria-label="Editor view">
+          {([["edit", "Edit", Settings2], ["preview", "Preview", Eye]] as const).map(([key, label, Icon]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={view === key}
+              onClick={() => { setView(key); window.scrollTo({ top: 0 }); }}
+              className={`tap inline-flex h-9 items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition ${view === key ? "bg-white text-stone-900 shadow-sm dark:bg-stone-900 dark:text-stone-50" : "text-stone-600 dark:text-stone-400"}`}
+            >
+              <Icon size={15} /> {label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       <div className="grid gap-4 xl:grid-cols-[380px_1fr]">
         {/* Editor panel */}
-        <div className="space-y-4 xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto xl:pr-1">
+        <div className={`space-y-4 xl:block xl:max-h-[calc(100vh-11rem)] xl:overflow-y-auto xl:pr-1 ${view === "edit" ? "" : "hidden"}`}>
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-stone-100 p-1 dark:bg-stone-800" role="tablist">
             {([["sections", "Sections", GripVertical], ["settings", "Brand & address", Settings2]] as const).map(([key, label, Icon]) => (
               <button
@@ -492,19 +523,19 @@ export default function WebsiteEditorPage() {
         </div>
 
         {/* Live preview */}
-        <div className="overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:border-stone-800">
+        <div className={`overflow-hidden rounded-xl border border-stone-200 bg-white shadow-sm dark:border-stone-800 xl:block ${view === "preview" ? "" : "hidden"}`}>
           <div className="flex items-center gap-2 border-b border-stone-200 bg-stone-50 px-3 py-2 dark:border-stone-800 dark:bg-stone-900">
             <span className="flex gap-1.5" aria-hidden><span className="h-2.5 w-2.5 rounded-full bg-stone-300" /><span className="h-2.5 w-2.5 rounded-full bg-stone-300" /><span className="h-2.5 w-2.5 rounded-full bg-stone-300" /></span>
             <span className="mx-auto truncate rounded-md bg-white px-3 py-0.5 font-mono text-[11px] text-stone-500 dark:bg-stone-800">{origin}/s/{slug || site.slug}</span>
-            <span className="text-[11px] font-medium text-stone-500">Live preview · click a section to edit</span>
+            <span className="hidden text-[11px] font-medium text-stone-500 sm:inline">Live preview · click a section to edit</span>
           </div>
-          <div className="max-h-[calc(100vh-14rem)] overflow-y-auto">
+          <div className="xl:max-h-[calc(100vh-14rem)] xl:overflow-y-auto">
             <SiteRenderer
               site={preview}
               base={`/s/${site.slug}`}
               preview
               selectedId={selected}
-              onSelect={(id) => { setSelected(id); setTab("sections"); }}
+              onSelect={(id) => { setSelected(id); setTab("sections"); setView("edit"); }}
             />
           </div>
         </div>

@@ -258,14 +258,51 @@ export default function CrudPage(props: CrudPageProps) {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Badge tone="slate">TOTAL {total}</Badge>
         {searchPlaceholder && (
-          <Input placeholder={searchPlaceholder} value={search} onChange={(e) => setSearch(e.target.value)} className="h-10 max-w-xs" />
+          <Input placeholder={searchPlaceholder} value={search} onChange={(e) => setSearch(e.target.value)} className="min-w-0 flex-1 sm:h-10 sm:max-w-xs sm:flex-none" />
         )}
       </div>
       <ErrorBox message={error} />
       {loading ? <Loading /> : items.length === 0 ? (
         <EmptyState title={emptyTitle || `No ${itemLabel.toLowerCase()}s yet`} subtitle={emptySubtitle || `Create your first ${itemLabel.toLowerCase()} to get started.`} />
       ) : (
-        <Card className="overflow-x-auto">
+        <>
+        {/* Phones: one card per row, like a mobile app list */}
+        <ul className="space-y-3 md:hidden">
+          {items.map((row) => {
+            const [first, ...rest] = columns;
+            const titleText = first ? displayValue(row, first) : "";
+            return (
+              <li key={String(row.id)} className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm dark:border-stone-800 dark:bg-stone-900">
+                <div className="flex items-start gap-3">
+                  <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-sm font-semibold text-brand-700 dark:bg-brand-950/60 dark:text-brand-200">
+                    {typeof titleText === "string" && titleText !== "—" ? titleText.trim().charAt(0).toUpperCase() : "#"}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-[15px] font-semibold text-stone-900 dark:text-stone-100">{titleText}</p>
+                    <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 text-[13px]">
+                      {rest.map((c) => (
+                        <div key={c.key} className="contents">
+                          <dt className="text-stone-500 dark:text-stone-400">{c.label.charAt(0) + c.label.slice(1).toLowerCase()}</dt>
+                          <dd className="min-w-0 break-words text-right text-stone-800 dark:text-stone-200">{displayValue(row, c)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                  </div>
+                </div>
+                {showActions && (
+                  <div className="mt-3 flex gap-2 border-t border-stone-100 pt-3 dark:border-stone-800">
+                    {detailHref && <Link href={detailHref(row)} className="flex-1"><Button variant="secondary" className="w-full">{detailLabel}</Button></Link>}
+                    {allowEdit && <Button variant="secondary" className="flex-1" onClick={() => openEdit(row)}>Edit</Button>}
+                    {allowDelete && (
+                      <Button variant="ghost" className="flex-1 text-red-600 dark:text-red-400" onClick={() => remove(row)} disabled={deleting === String(row.id)}>Delete</Button>
+                    )}
+                  </div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+        <Card className="hidden overflow-x-auto md:block">
           <table className="w-full min-w-[720px] text-left text-[13px]">
             <thead className="sticky top-0 border-b border-stone-200 bg-stone-50 dark:border-stone-800 dark:bg-stone-800/50">
               <tr>
@@ -297,6 +334,7 @@ export default function CrudPage(props: CrudPageProps) {
             </tbody>
           </table>
         </Card>
+        </>
       )}
 
       <Modal open={modalOpen} title={editing ? `Edit ${itemLabel}` : `Add ${itemLabel}`} onClose={() => setModalOpen(false)}>

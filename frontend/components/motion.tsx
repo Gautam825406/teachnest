@@ -58,7 +58,7 @@ export function Reveal({ children, delay = 0, className = "" }: RevealProps) {
     <div
       ref={ref}
       style={inView ? { transitionDelay: `${delay}ms` } : undefined}
-      className={`motion-reveal ${inView ? "motion-reveal-visible" : ""} ${className}`}
+      className={`motion-reveal min-w-0 ${inView ? "motion-reveal-visible" : ""} ${className}`}
     >
       {children}
     </div>

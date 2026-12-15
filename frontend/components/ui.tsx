@@ -44,14 +44,14 @@ export function Button(props: React.ButtonHTMLAttributes<HTMLButtonElement> & { 
           : "border border-stone-300 bg-white text-stone-700 hover:bg-stone-50 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:bg-stone-800";
   return (
     <button
-      className={`inline-flex h-9 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
+      className={`inline-flex h-10 items-center justify-center gap-2 rounded-lg px-3.5 text-sm font-medium transition active:scale-[0.97] sm:h-9 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 ${styles} ${className}`}
       {...rest}
     />
   );
 }
 
 const fieldBase =
-  "h-10 w-full rounded-lg border border-stone-300 bg-white px-3 text-sm text-stone-900 outline-none transition duration-200 placeholder:text-stone-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100";
+  "h-11 w-full rounded-lg border border-stone-300 bg-white px-3 text-base text-stone-900 sm:h-10 sm:text-sm outline-none transition duration-200 placeholder:text-stone-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100";
 
 export function Input(props: React.InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={`${fieldBase} ${props.className || ""}`} />;
@@ -62,7 +62,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTML
     <textarea
       ref={ref}
       {...props}
-      className={`h-10 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 outline-none transition duration-200 placeholder:text-stone-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 ${props.className || ""}`}
+      className={`h-10 w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-base text-stone-900 sm:text-sm outline-none transition duration-200 placeholder:text-stone-400 focus:border-brand-600 focus:ring-2 focus:ring-brand-600/20 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-100 ${props.className || ""}`}
     />
   );
 });
@@ -182,15 +182,16 @@ export function Modal({ open, title, onClose, children }: { open: boolean; title
 
   if (!open) return null;
   return (
-    <div className="motion-fade-in fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+    <div className="motion-fade-in fixed inset-0 z-50 flex items-end justify-center bg-black/60 sm:items-center sm:p-4" onClick={onClose}>
+      {/* Phones: a bottom sheet that slides up. Larger screens: a centred dialog. */}
       <div
-        className="motion-pop-in max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-xl border border-stone-200 bg-white shadow-lg dark:border-stone-800 dark:bg-stone-900"
+        className="app-sheet max-h-[92vh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-t-3xl border border-stone-200 bg-white pb-[env(safe-area-inset-bottom)] shadow-lg dark:border-stone-800 dark:bg-stone-900 sm:rounded-xl sm:pb-0 sm:[animation-name:motion-pop-in]"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
-        <div className="flex items-center justify-between border-b border-stone-200 px-6 py-4 dark:border-stone-800">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-stone-200 bg-white px-5 py-4 dark:border-stone-800 dark:bg-stone-900 sm:px-6">
           <h2 className="text-base font-semibold tracking-tight text-stone-900 dark:text-stone-100">{title}</h2>
           <button
             onClick={onClose}
@@ -200,7 +201,7 @@ export function Modal({ open, title, onClose, children }: { open: boolean; title
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
-        <div className="px-6 py-4">{children}</div>
+        <div className="px-5 py-4 sm:px-6">{children}</div>
       </div>
     </div>
   );
