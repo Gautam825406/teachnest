@@ -44,6 +44,7 @@ def list_students(
     to: str | None = None,
     page: int = Query(1, ge=1),
     per_page: int = Query(20, ge=1, le=100),
+    sort: str = Query("id", pattern="^(id|newest)$"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
@@ -69,7 +70,8 @@ def list_students(
         except ValueError:
             raise HTTPException(status_code=422, detail="Invalid 'to' date")
     total = q.count()
-    items = q.order_by(Student.id).offset((page - 1) * per_page).limit(per_page).all()
+    ordering = (Student.signup_date.desc(), Student.id.desc()) if sort == "newest" else (Student.id,)
+    items = q.order_by(*ordering).offset((page - 1) * per_page).limit(per_page).all()
     return {"items": [_to_out(db, s, include_full_phone=False) for s in items], "total": total}
 
 

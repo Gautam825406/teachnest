@@ -43,7 +43,7 @@ export default function SignupPage() {
           <p className="text-lg font-bold tracking-tight text-brand-700 dark:text-stone-100">TeachNest</p>
         </div>
         <h1 className="mt-6 text-lg font-semibold tracking-tight">Create your institute account</h1>
-        <p className="mt-1 text-sm text-stone-500">Your institute becomes a tenant and you become its Super Admin.</p>
+        <p className="mt-1 text-sm text-stone-500">Your institute gets its own private space and you become its Admin.</p>
         <form onSubmit={submit} className="mt-6 space-y-4">
           <Field label="Institute / Tenant Name" required>
             <Input className="h-10" placeholder="Enter your institute name" value={tenantName} onChange={(e) => setTenantName(e.target.value)} required />

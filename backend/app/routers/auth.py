@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from ..database import get_db
 from ..deps import get_current_user, user_payload
+from ..site_builder import ensure_site
 from ..models import Role, Settings, Tenant, User
 from ..permissions import PERMISSIONS, TEACHER_PERMISSIONS
 from ..schemas import AuthResponse, LoginRequest, SignupRequest, UserOut
@@ -43,7 +44,7 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)):
     db.refresh(tenant)
     user = User(
         tenant_id=tenant.id, username=payload.username, email=payload.email,
-        password_hash=hash_password(payload.password), role="Super Admin",
+        password_hash=hash_password(payload.password), role="Admin",
     )
     db.add(user)
     db.add_all([
@@ -53,6 +54,7 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)):
     db.add(Settings(tenant_id=tenant.id, company_name=payload.tenant_name, email=payload.email))
     db.commit()
     db.refresh(user)
+    ensure_site(db, tenant)  # every institute gets its public website at /s/<slug>
     return _auth_response(user, db)
 
 

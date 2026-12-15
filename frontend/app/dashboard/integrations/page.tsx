@@ -17,12 +17,12 @@ const LIVE_CARDS: LiveCard[] = [
     key: "cashfree",
     name: "Cashfree — Payment Gateway",
     description: "Collects course, test series and wallet payments from students via UPI, cards and net banking.",
-    envVars: "CASHFREE_APP_ID, CASHFREE_SECRET_KEY, CASHFREE_ENV (PROD or SANDBOX) — set in Render",
+    envVars: "Managed by the TeachNest platform Super Admin — contact them to connect or change your Cashfree account",
     configured: (s) => s.cashfree?.configured === true,
     detail: (s) =>
       s.cashfree?.configured
         ? `Configured — environment: ${s.cashfree.env || "unknown"}`
-        : "Not configured — set CASHFREE_APP_ID / CASHFREE_SECRET_KEY in Render",
+        : "Not configured — ask the TeachNest platform Super Admin to connect your Cashfree account",
   },
   {
     key: "groq",
@@ -111,7 +111,7 @@ export default function IntegrationsPage() {
   const [notice, setNotice] = useState<string | null>(null);
 
   // AI API keys (admin only)
-  const isAdmin = ["Super Admin", "Admin"].includes(getStoredUser()?.role || "");
+  const isAdmin = getStoredUser()?.is_admin === true;
   const [apiKeys, setApiKeys] = useState<ApiKeyStatus[]>([]);
   const [keyInputs, setKeyInputs] = useState<Record<string, string>>({ groq: "", gemini: "" });
   const [keyBusy, setKeyBusy] = useState<string | null>(null);

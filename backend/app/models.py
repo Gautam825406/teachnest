@@ -87,7 +87,7 @@ class User(Base):
     username = Column(String(100), nullable=False, index=True)
     email = Column(String(255), nullable=False)
     password_hash = Column(String(255), nullable=False)
-    role = Column(String(100), nullable=False, default="Super Admin")
+    role = Column(String(100), nullable=False, default="Admin")
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
@@ -440,6 +440,7 @@ class Testimonial(Base):
     student_name = Column(String(255), nullable=False)
     text = Column(Text, default="", nullable=False)
     rating = Column(Integer, default=5, nullable=False)
+    photo_url = Column(String(1024), default="", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
@@ -452,6 +453,7 @@ class Topper(Base):
     exam = Column(String(255), default="", nullable=False)
     rank = Column(Integer, default=0, nullable=False)
     score = Column(Float, default=0.0, nullable=False)
+    photo_url = Column(String(1024), default="", nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
 
 
@@ -707,3 +709,23 @@ class Doubt(Base):
     status = Column(String(20), default="open", nullable=False)  # open|ai_answered|answered
     created_at = Column(DateTime, default=datetime.utcnow, nullable=False)
     answered_at = Column(DateTime, nullable=True)
+
+
+# ---------- Institute public website (landing page builder) ----------
+class InstituteSite(Base):
+    """One public website per institute, served at /s/<slug>.
+
+    Created automatically when an institute is created (signup, platform
+    onboarding, seed) and lazily for older institutes. ``sections`` is an
+    ordered list of typed content blocks edited in the admin panel
+    (see site_builder.py for the allowed types and their fields).
+    """
+    __tablename__ = "institute_sites"
+    id = Column(Integer, primary_key=True, index=True)
+    tenant_id = Column(Integer, ForeignKey("tenants.id"), unique=True, nullable=False, index=True)
+    slug = Column(String(60), unique=True, nullable=False, index=True)
+    published = Column(Boolean, default=True, nullable=False)
+    theme = Column(JSON, default=dict, nullable=False)
+    sections = Column(JSON, default=list, nullable=False)
+    updated_at = Column(DateTime, default=datetime.utcnow, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow, nullable=False)

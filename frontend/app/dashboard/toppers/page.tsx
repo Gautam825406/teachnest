@@ -25,6 +25,7 @@ export default function ToppersPage() {
             { key: "student_name", label: "Student Name", required: true, placeholder: "e.g. Priya Sharma" },
             { key: "rating", label: "Rating (1-5)", type: "number", placeholder: "5" },
             { key: "text", label: "Testimonial", type: "textarea", required: true, placeholder: "What did the student say?" },
+            { key: "photo_url", label: "Photo (optional)", type: "file", accept: "image/png,image/jpeg,image/webp", hint: "Shown on your website. A square photo of the face works best." },
           ]}
           columns={[
             { key: "student_name", label: "STUDENT" },
@@ -46,6 +47,7 @@ export default function ToppersPage() {
             { key: "exam", label: "Exam", required: true, placeholder: "e.g. Board Exam 2026" },
             { key: "rank", label: "Rank", type: "number", placeholder: "1" },
             { key: "score", label: "Score", type: "number", placeholder: "98" },
+            { key: "photo_url", label: "Photo (optional)", type: "file", accept: "image/png,image/jpeg,image/webp", hint: "Shown on your website. A square photo of the face works best." },
           ]}
           columns={[
             { key: "student_name", label: "STUDENT" },

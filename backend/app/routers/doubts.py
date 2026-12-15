@@ -9,7 +9,7 @@ teacher replies — the API never invents an answer.
 
 Student endpoints (student JWT): POST /student/doubts, GET
 /student/doubts, GET /student/doubts/{id}, GET /student/doubts/subjects.
-Teacher endpoints (admin User JWT, role Teacher / Super Admin / Admin):
+Teacher endpoints (admin User JWT, role Teacher / Admin):
 GET /teacher/doubts, GET /teacher/doubts/{id}, POST
 /teacher/doubts/{id}/reply.
 """
@@ -80,7 +80,7 @@ def _ai_answer_doubt(db: Session, tenant_id: int, subject: str, topic: str, ques
 
 
 def _require_teacher(user: User) -> None:
-    if (user.role or "") not in ("Teacher", "Super Admin", "Admin"):
+    if (user.role or "") not in ("Teacher", "Admin"):
         raise HTTPException(status_code=403, detail="Only a teacher or admin can view and answer doubts")
 
 

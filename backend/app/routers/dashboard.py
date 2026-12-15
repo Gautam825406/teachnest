@@ -1,4 +1,4 @@
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 
 from fastapi import APIRouter, Depends
 from sqlalchemy import func
@@ -12,6 +12,8 @@ from ..models import Course, Order, Student, Teacher, User
 from ..schemas import DashboardStats
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
+
+MAX_SERIES_DAYS = 366
 
 
 @router.get("/stats", response_model=DashboardStats)
@@ -69,7 +71,54 @@ def stats(
     for (course_ids,) in db.query(Student.course_ids).filter(Student.tenant_id == tid).all():
         total_classes_taken += len(course_ids or [])
 
+    # Daily revenue series for the chart. Defaults to the last 7 days; capped at
+    # MAX_SERIES_DAYS (the most recent days of the range are kept).
+    series_end = end_date or today
+    series_start = start_date or (series_end - timedelta(days=6))
+    if series_start > series_end:
+        series_start, series_end = series_end, series_start
+    if (series_end - series_start).days + 1 > MAX_SERIES_DAYS:
+        series_start = series_end - timedelta(days=MAX_SERIES_DAYS - 1)
+    buckets: dict[date, dict] = {}
+    d = series_start
+    while d <= series_end:
+        buckets[d] = {"date": d.isoformat(), "amount": 0.0, "orders": 0}
+        d += timedelta(days=1)
+    rows = (
+        db.query(Order.created_at, Order.amount)
+        .filter(Order.tenant_id == tid, Order.status == "SUCCESS",
+                Order.created_at >= datetime.combine(series_start, time.min),
+                Order.created_at <= datetime.combine(series_end, time.max))
+        .all()
+    )
+    for created_at, amount in rows:
+        b = buckets.get(created_at.date())
+        if b is not None:
+            b["amount"] += float(amount or 0.0)
+            b["orders"] += 1
+    revenue_series = list(buckets.values())
+
+    order_status_counts = {
+        (status or "UNKNOWN"): int(count)
+        for status, count in db.query(Order.status, func.count(Order.id))
+        .filter(Order.tenant_id == tid)
+        .group_by(Order.status)
+        .all()
+    }
+
+    from ..access import effective_permissions
+
+    financials_visible = "Purchases" in effective_permissions(db, user)
+    if not financials_visible:
+        todays_earnings = total_earnings = 0.0
+        total_orders = 0
+        revenue_series = [{**p, "amount": 0.0, "orders": 0} for p in revenue_series]
+        order_status_counts = {}
+
     return DashboardStats(
+        financials_visible=financials_visible,
+        revenue_series=revenue_series,
+        order_status_counts=order_status_counts,
         todays_earnings=todays_earnings,
         recently_joined=recently_joined,
         total_earnings=total_earnings,

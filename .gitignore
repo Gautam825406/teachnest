@@ -22,3 +22,8 @@ dist/
 .DS_Store
 .idea/
 .vscode/
+
+# Runtime uploads and build caches
+backend/app/uploads/
+backend/uploads/
+*.tsbuildinfo

@@ -328,6 +328,24 @@ def setup_integration(provider: str, user: User = Depends(get_current_user), db:
 
 
 # ---------- Users ----------
+def _resolve_role_name(db: Session, creator: User, requested: str) -> str:
+    """Map the requested role onto one of this institute's real roles
+    (case/underscore-insensitive). Only the institute Admin may create
+    another Admin, so staff with "Manage Users" cannot escalate."""
+    from ..access import INSTITUTE_ADMIN_ROLE, is_institute_admin
+    from ..models import Role
+
+    wanted = " ".join((requested or "").replace("_", " ").split()).lower()
+    if wanted == INSTITUTE_ADMIN_ROLE.lower():
+        if not is_institute_admin(creator):
+            raise HTTPException(status_code=403, detail="Only the institute Admin can create another Admin.")
+        return INSTITUTE_ADMIN_ROLE
+    for role in db.query(Role).filter(Role.tenant_id == creator.tenant_id).all():
+        if role.name.lower() == wanted:
+            return role.name
+    raise HTTPException(status_code=400, detail=f"Unknown role '{requested}'. Create it on the Roles page first.")
+
+
 @router.get("/users", response_model=PaginatedUsers)
 def list_users(search: str | None = None, page: int = Query(1, ge=1), per_page: int = Query(20, ge=1, le=100), user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     q = db.query(User).filter(User.tenant_id == user.tenant_id)
@@ -343,7 +361,8 @@ def create_user(payload: UserCreate, user: User = Depends(get_current_user), db:
     existing = db.query(User).filter(User.tenant_id == user.tenant_id, (User.username == payload.username) | (User.email == payload.email)).first()
     if existing:
         raise HTTPException(status_code=400, detail="Username or email already exists in this tenant")
-    obj = User(tenant_id=user.tenant_id, username=payload.username, email=payload.email, password_hash=hash_password(payload.password), role=payload.role)
+    role_name = _resolve_role_name(db, user, payload.role)
+    obj = User(tenant_id=user.tenant_id, username=payload.username, email=payload.email, password_hash=hash_password(payload.password), role=role_name)
     db.add(obj); db.commit(); db.refresh(obj)
     return UserListOut(id=obj.id, username=obj.username, email=obj.email, role=obj.role, created_at=obj.created_at)
 

@@ -2,20 +2,49 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import {
+  ArrowRight,
+  ArrowUpRight,
+  BarChart3,
+  Bell,
   BookOpen,
+  CalendarRange,
   GraduationCap,
+  HardDrive,
   IndianRupee,
+  LifeBuoy,
+  Megaphone,
   MonitorPlay,
+  Plus,
   ShieldCheck,
   ShoppingCart,
+  Sparkles,
+  Table2,
   TrendingUp,
   UserPlus,
   Users,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { apiFetch, formatINR, getStoredUser, integrationsStatusApi, paymentsApi, toISODate, type DashboardStats, type IntegrationStatus, type PaymentOrder } from "@/lib/api";
-import { Badge, Button, Card, ErrorBox, Field, Input, Loading, Modal, Select } from "@/components/ui";
+import {
+  ApiError,
+  apiFetch,
+  asList,
+  formatINR,
+  getStoredUser,
+  integrationsStatusApi,
+  paymentsApi,
+  toISODate,
+  type DashboardStats,
+  type IntegrationStatus,
+  type Order,
+  type Paged,
+  type PaymentOrder,
+  type Student,
+} from "@/lib/api";
+import { Badge, Button, Card, ErrorBox, Field, Input, Modal } from "@/components/ui";
 import { CountUp, Reveal, useCountUp } from "@/components/motion";
+import { OrderStatusBreakdown, RevenueChart } from "@/components/DashboardCharts";
+import { canOpen } from "@/lib/permissions";
 
 /** Split a formatted "Rs.1,234.50" value into its integer part + decimal suffix,
  * so the integer can count up while the final display stays byte-identical. */
@@ -45,31 +74,107 @@ function AnimatedCount({ value, start }: { value: number; start: boolean }) {
 
 const CAROUSEL = [
   {
-    title: "AI — Generate question papers instantly using AI!",
-    body: "Simply upload any PDF, TXT, XLSX, CSV, image, or DOCX file and let AI build your question paper.",
+    icon: Sparkles,
+    title: "Generate question papers instantly using AI",
+    body: "Upload any PDF, TXT, XLSX, CSV, image, or DOCX file and let AI build your question paper.",
     link: "/dashboard/ai-generator",
-    linkLabel: "Try AI Generator →",
+    linkLabel: "Try AI Generator",
   },
   {
-    title: "IMPORTANT: Purchased storage is billed monthly and is non-refundable after allocation.",
+    icon: HardDrive,
+    title: "Purchased storage is billed monthly and is non-refundable after allocation",
     body: "Review your video storage usage below before buying additional storage for your institute.",
     link: "/dashboard/settings",
-    linkLabel: "View Storage Plan →",
+    linkLabel: "View Storage Plan",
   },
 ];
 
+const QUICK_ACTIONS: { label: string; href: string; icon: LucideIcon }[] = [
+  { label: "Add Course", href: "/dashboard/courses/new", icon: Plus },
+  { label: "Students", href: "/dashboard/students", icon: GraduationCap },
+  { label: "AI Paper", href: "/dashboard/ai-generator", icon: Sparkles },
+  { label: "Notify", href: "/dashboard/notifications", icon: Bell },
+];
+
+const PRESETS = [
+  { label: "7D", days: 7 },
+  { label: "30D", days: 30 },
+  { label: "90D", days: 90 },
+];
+
+function daysAgo(n: number): string {
+  return toISODate(new Date(Date.now() - n * 24 * 60 * 60 * 1000));
+}
+
+function greeting(): string {
+  const h = new Date().getHours();
+  if (h < 12) return "Good morning";
+  if (h < 17) return "Good afternoon";
+  return "Good evening";
+}
+
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  return (parts[0][0] + (parts[1]?.[0] ?? "")).toUpperCase();
+}
+
+function relativeDay(iso?: string | null): string {
+  if (!iso) return "—";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const days = Math.floor((Date.now() - d.getTime()) / 86400000);
+  if (days <= 0) return "Today";
+  if (days === 1) return "Yesterday";
+  if (days < 7) return `${days} days ago`;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+function orderItems(o: Order): string {
+  if (Array.isArray(o.items)) return o.items.map(String).join(", ");
+  return typeof o.items === "string" ? o.items : "—";
+}
+
+function orderStudent(o: Order): string {
+  if (o.student_name) return o.student_name;
+  if (typeof o.student === "string") return o.student;
+  return o.student?.name || "—";
+}
+
+const STATUS_TONE: Record<string, "green" | "amber" | "red" | "slate"> = {
+  SUCCESS: "green",
+  PENDING: "amber",
+  FAILED: "red",
+  REFUNDED: "slate",
+};
+
+/** Avatar tints cycle by id so a student keeps the same colour across reloads. */
+const AVATAR_TINTS = [
+  "bg-sky-100 text-sky-700 dark:bg-sky-950 dark:text-sky-300",
+  "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
+  "bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300",
+  "bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300",
+  "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300",
+];
+
+type Kpi = { label: string; num: number; kind: "inr" | "plain"; sub: string; icon: LucideIcon; tint: string; href?: string };
+
 export default function DashboardPage() {
-  const [user] = useState(() => getStoredUser());
-  const today = new Date();
-  const weekAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000);
-  const [startDate, setStartDate] = useState(toISODate(weekAgo));
-  const [endDate, setEndDate] = useState(toISODate(today));
+  const [user, setUser] = useState<ReturnType<typeof getStoredUser>>(null);
+  const [startDate, setStartDate] = useState(daysAgo(6));
+  const [endDate, setEndDate] = useState(toISODate(new Date()));
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [slide, setSlide] = useState(0);
-  const [showFilters, setShowFilters] = useState(false);
-  const [courseFilter, setCourseFilter] = useState("all");
+  const [chartView, setChartView] = useState<"chart" | "table">("chart");
+  const [recentOrders, setRecentOrders] = useState<Order[] | null>(null);
+  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [newStudents, setNewStudents] = useState<Student[] | null>(null);
+  // A feed is hidden (not an error) when the user's role lacks its permission.
+  const [ordersHidden, setOrdersHidden] = useState(false);
+  const [studentsHidden, setStudentsHidden] = useState(false);
+  const [studentsError, setStudentsError] = useState<string | null>(null);
   const [gwStatus, setGwStatus] = useState<IntegrationStatus | null>(null);
   const [payModal, setPayModal] = useState<"wallet" | "storage" | null>(null);
   const [payAmount, setPayAmount] = useState("500");
@@ -79,6 +184,10 @@ export default function DashboardPage() {
   const [verifyBusy, setVerifyBusy] = useState(false);
   const [verifyResult, setVerifyResult] = useState<string | null>(null);
   const [barsIn, setBarsIn] = useState(false);
+
+  // Read the stored user after mount so server and client markup match.
+  useEffect(() => { setUser(getStoredUser()); }, []);
+
   // Animate the storage bar width from 0 once stats arrive (CSS transition).
   useEffect(() => {
     if (!stats) return;
@@ -99,19 +208,39 @@ export default function DashboardPage() {
     } finally {
       setLoading(false);
     }
-    try {
-      const s = await integrationsStatusApi.get();
-      setGwStatus(s);
-    } catch {
-      setGwStatus(null); // gateway card falls back to "status unavailable"
-    }
   }, []);
 
-  useEffect(() => { load(startDate, endDate); }, []); // initial load only; Apply Filter re-fetches
+  // Activity feeds and gateway status don't depend on the date range: load once.
+  const loadActivity = useCallback(async () => {
+    const [orders, students, gw] = await Promise.allSettled([
+      apiFetch<Paged<Order> | Order[]>("/orders?per_page=5"),
+      apiFetch<Paged<Student> | Student[]>("/students?per_page=5&sort=newest"),
+      integrationsStatusApi.get(),
+    ]);
+    const forbidden = (r: PromiseSettledResult<unknown>) => r.status === "rejected" && r.reason instanceof ApiError && r.reason.status === 403;
+    setOrdersHidden(forbidden(orders));
+    setStudentsHidden(forbidden(students));
+    if (orders.status === "fulfilled") { setRecentOrders(asList(orders.value).items.slice(0, 5)); setOrdersError(null); }
+    else if (!forbidden(orders)) setOrdersError(orders.reason instanceof Error ? orders.reason.message : "Could not load recent orders.");
+    if (students.status === "fulfilled") { setNewStudents(asList(students.value).items.slice(0, 5)); setStudentsError(null); }
+    else if (!forbidden(students)) setStudentsError(students.reason instanceof Error ? students.reason.message : "Could not load students.");
+    setGwStatus(gw.status === "fulfilled" ? gw.value : null); // gateway card falls back to "status unavailable"
+  }, []);
+
+  useEffect(() => { load(startDate, endDate); loadActivity(); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- initial load only; Apply re-fetches
   useEffect(() => {
     const t = setInterval(() => setSlide((s) => (s + 1) % CAROUSEL.length), 6000);
     return () => clearInterval(t);
   }, []);
+
+  function applyPreset(days: number) {
+    const s = daysAgo(days - 1);
+    const e = toISODate(new Date());
+    setStartDate(s);
+    setEndDate(e);
+    load(s, e);
+  }
+  const activePreset = endDate === toISODate(new Date()) ? PRESETS.find((p) => daysAgo(p.days - 1) === startDate)?.days : undefined;
 
   function openPayModal(kind: "wallet" | "storage") {
     setPayModal(kind);
@@ -148,7 +277,7 @@ export default function DashboardPage() {
       const res = await paymentsApi.verifyReturn(orderId);
       const status = String(res.payment_status || res.status || "unknown");
       setVerifyResult(`Payment status: ${status}.`);
-      if (status.toUpperCase() === "SUCCESS" || status.toUpperCase() === "PAID") load(startDate, endDate);
+      if (status.toUpperCase() === "SUCCESS" || status.toUpperCase() === "PAID") { load(startDate, endDate); loadActivity(); }
     } catch (e) {
       setVerifyResult(e instanceof Error ? e.message : "Could not verify the payment yet.");
     } finally { setVerifyBusy(false); }
@@ -161,164 +290,469 @@ export default function DashboardPage() {
   const gw = stats?.payment_gateway;
   const cashfreeConfigured = gwStatus?.cashfree?.configured === true;
   const cashfreeEnv = gwStatus?.cashfree?.env;
+  const series = stats?.revenue_series ?? [];
+  const rangeRevenue = series.reduce((s, p) => s + p.amount, 0);
+  const rangePaidOrders = series.reduce((s, p) => s + p.orders, 0);
+  const start = !!stats;
 
-  const cards: { label: string; num: number; kind: "inr" | "plain"; sub?: string; icon: LucideIcon }[] = [
-    { label: "Today's Earnings", num: stats?.todays_earnings ?? 0, kind: "inr", sub: "Online & Offline", icon: IndianRupee },
-    { label: "Recently Joined", num: stats?.recently_joined ?? 0, kind: "plain", icon: UserPlus },
-    { label: "Total Earnings", num: stats?.total_earnings ?? 0, kind: "inr", icon: TrendingUp },
-    { label: "Total Classes Taken", num: stats?.total_classes_taken ?? 0, kind: "plain", icon: MonitorPlay },
-    { label: "Total Courses", num: stats?.total_courses ?? 0, kind: "plain", icon: BookOpen },
-    { label: "Total Students", num: stats?.total_students ?? 0, kind: "plain", icon: GraduationCap },
-    { label: "Total Teachers", num: stats?.total_teachers ?? 0, kind: "plain", icon: Users },
-    { label: "Total Orders", num: stats?.total_orders ?? 0, kind: "plain", icon: ShoppingCart },
+  const primary: Kpi[] = [
+    { label: "Today's Earnings", num: stats?.todays_earnings ?? 0, kind: "inr", sub: "Online & offline", icon: IndianRupee, tint: "bg-emerald-50 text-emerald-600 ring-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-900/60", href: "/dashboard/orders" },
+    { label: "Earnings in Range", num: stats?.total_earnings ?? 0, kind: "inr", sub: "Paid orders, selected dates", icon: TrendingUp, tint: "bg-sky-50 text-sky-600 ring-sky-100 dark:bg-sky-950/60 dark:text-sky-400 dark:ring-sky-900/60", href: "/dashboard/orders" },
+    { label: "Students Joined", num: stats?.recently_joined ?? 0, kind: "plain", sub: "Selected dates", icon: UserPlus, tint: "bg-violet-50 text-violet-600 ring-violet-100 dark:bg-violet-950/60 dark:text-violet-400 dark:ring-violet-900/60", href: "/dashboard/students" },
+    { label: "Total Orders", num: stats?.total_orders ?? 0, kind: "plain", sub: "All time", icon: ShoppingCart, tint: "bg-amber-50 text-amber-600 ring-amber-100 dark:bg-amber-950/60 dark:text-amber-400 dark:ring-amber-900/60", href: "/dashboard/orders" },
+  ];
+  const secondary: Kpi[] = [
+    { label: "Students", num: stats?.total_students ?? 0, kind: "plain", sub: "Registered", icon: GraduationCap, tint: "text-sky-600 dark:text-sky-400", href: "/dashboard/students" },
+    { label: "Courses", num: stats?.total_courses ?? 0, kind: "plain", sub: "Published & draft", icon: BookOpen, tint: "text-violet-600 dark:text-violet-400", href: "/dashboard/courses" },
+    { label: "Teachers", num: stats?.total_teachers ?? 0, kind: "plain", sub: "On your team", icon: Users, tint: "text-emerald-600 dark:text-emerald-400", href: "/dashboard/teachers" },
+    { label: "Classes Taken", num: stats?.total_classes_taken ?? 0, kind: "plain", sub: "Course enrolments", icon: MonitorPlay, tint: "text-rose-600 dark:text-rose-400" },
   ];
 
+  // Staff without the "Purchases" permission get no money figures (the API zeroes
+  // them too): they see people/course counts instead of earnings.
+  const showMoney = stats?.financials_visible !== false;
+  const staffPrimary: Kpi[] = [
+    { ...secondary[0], tint: "bg-sky-50 text-sky-600 ring-sky-100 dark:bg-sky-950/60 dark:text-sky-400 dark:ring-sky-900/60" },
+    { ...secondary[1], tint: "bg-violet-50 text-violet-600 ring-violet-100 dark:bg-violet-950/60 dark:text-violet-400 dark:ring-violet-900/60" },
+    { ...secondary[2], tint: "bg-emerald-50 text-emerald-600 ring-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-900/60" },
+    { ...secondary[3], tint: "bg-rose-50 text-rose-600 ring-rose-100 dark:bg-rose-950/60 dark:text-rose-400 dark:ring-rose-900/60" },
+  ];
+  const kpis = showMoney ? primary : staffPrimary;
+
+  const Slide = CAROUSEL[slide];
+  const SlideIcon = Slide.icon;
+  const todayLabel = new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" });
+
   return (
-    <div>
-      <div className="mb-2 flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Dashboard</h1>
-          <p className="mt-0.5 text-[13px] text-stone-500 dark:text-stone-400">Home</p>
-        </div>
-        <Link href="/dashboard/coming-soon?feature=Help%20%26%20Support">
-          <Button variant="secondary">Help &amp; Support</Button>
-        </Link>
-      </div>
-
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h2 className="text-[15px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">Welcome back, {user?.tenant_name || user?.username || "Institute"}</h2>
-          <p className="mt-1 text-[13px] text-stone-500 dark:text-stone-400">Track your earnings, manage your courses activity and take control over your app.</p>
-        </div>
-        <Card className="flex items-center gap-3 px-4 py-3 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md">
-          <div>
-            <p className="text-[11px] font-medium uppercase tracking-wider text-stone-500 dark:text-stone-400">Wallet Balance</p>
-            <p className="mt-0.5 text-[20px] font-semibold tabular-nums leading-7 text-stone-900 dark:text-stone-100"><AnimatedINR value={stats?.wallet_balance ?? 0} start={!!stats} /></p>
+    <div className="space-y-6">
+      {/* ---------------- Hero ---------------- */}
+      <section className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-brand-900 via-brand-700 to-indigo-600 text-white shadow-lg shadow-brand-900/10">
+        <div aria-hidden className="hero-grid absolute inset-0" />
+        <div aria-hidden className="absolute -right-16 -top-24 h-72 w-72 rounded-full bg-indigo-400/30 blur-3xl" />
+        <div aria-hidden className="absolute -bottom-28 left-1/3 h-64 w-64 rounded-full bg-sky-400/20 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-6 p-6 sm:p-8">
+          <div className="min-w-0 max-w-xl">
+            <p className="text-[13px] font-medium text-white/70">{todayLabel}</p>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-[28px]">
+              {greeting()}, {user?.tenant_name || user?.username || "there"}
+            </h1>
+            <p className="mt-2 text-[14px] leading-relaxed text-white/75">
+              {showMoney
+                ? "Track your earnings, manage your courses and take control of your app — all from one place."
+                : "Here’s what’s happening across your courses and students today."}
+            </p>
+            <div className="mt-5 flex flex-wrap gap-2">
+              {QUICK_ACTIONS.filter((a) => !Array.isArray(user?.permissions) || canOpen(user, a.href)).map((a) => {
+                const Icon = a.icon;
+                return (
+                  <Link
+                    key={a.href}
+                    href={a.href}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-[13px] font-medium text-white ring-1 ring-inset ring-white/20 backdrop-blur transition hover:bg-white/20"
+                  >
+                    <Icon size={15} aria-hidden /> {a.label}
+                  </Link>
+                );
+              })}
+            </div>
           </div>
-          <Button variant="secondary" className="px-3" title="Top up wallet via Cashfree" onClick={() => openPayModal("wallet")}>+</Button>
-        </Card>
-      </div>
 
-      {/* Updates & News carousel */}
-      <Card className="relative mb-6 overflow-hidden p-6">
-        <span aria-hidden className="absolute left-0 top-0 h-full w-[3px] bg-brand-700" />
-        <div key={slide} className="motion-fade-in">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-brand-700 dark:text-brand-200">UPDATES &amp; NEWS</p>
-          <h3 className="mt-2 text-lg font-semibold text-stone-900 dark:text-stone-100">{CAROUSEL[slide].title}</h3>
-          <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">{CAROUSEL[slide].body}</p>
-          <Link href={CAROUSEL[slide].link} className="mt-3 inline-block text-sm font-semibold text-brand-700 underline dark:text-brand-200">{CAROUSEL[slide].linkLabel}</Link>
+          {showMoney && (
+          <div className="w-full rounded-xl bg-white/10 p-4 ring-1 ring-inset ring-white/20 backdrop-blur sm:w-auto sm:min-w-[240px]">
+            <div className="flex items-center gap-2 text-[12px] font-medium uppercase tracking-wider text-white/70">
+              <Wallet size={14} aria-hidden /> Wallet balance
+            </div>
+            <p className="mt-1.5 text-[28px] font-semibold leading-9">
+              <AnimatedINR value={stats?.wallet_balance ?? 0} start={start} />
+            </p>
+            <div className="mt-3 flex gap-2">
+              <Button variant="inverse" className="h-8 flex-1 px-3 text-[13px]" onClick={() => openPayModal("wallet")} title="Top up wallet via Cashfree">
+                <Plus size={14} aria-hidden /> Top up
+              </Button>
+              <Link href="/dashboard/coming-soon?feature=Help%20%26%20Support" className="inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-[13px] font-medium text-white ring-1 ring-inset ring-white/40 transition hover:bg-white/10">
+                <LifeBuoy size={14} aria-hidden /> Help
+              </Link>
+            </div>
+          </div>
+          )}
         </div>
-        <div className="mt-4 flex gap-2">
-          {CAROUSEL.map((_, i) => (
-            <button key={i} onClick={() => setSlide(i)} aria-label={`Show update ${i + 1}`} className={`h-1.5 w-1.5 rounded-full transition-colors duration-200 ${i === slide ? "bg-brand-700 dark:bg-brand-200" : "bg-stone-300 dark:bg-stone-700"}`} />
-          ))}
+      </section>
+
+      {/* ---------------- Updates strip ---------------- */}
+      <Card className="relative overflow-hidden">
+        <div className="flex flex-wrap items-center gap-4 p-4 sm:px-5">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-sm">
+            <Megaphone size={18} aria-hidden />
+          </span>
+          <div key={slide} className="motion-fade-in min-w-0 flex-1">
+            <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
+              <SlideIcon size={12} aria-hidden /> Updates &amp; News
+            </p>
+            <p className="mt-0.5 font-semibold text-stone-900 dark:text-stone-100">{Slide.title}</p>
+            <p className="text-[13px] text-stone-500 dark:text-stone-400">{Slide.body}</p>
+          </div>
+          <div className="flex items-center gap-4">
+            <Link href={Slide.link} className="inline-flex items-center gap-1 text-[13px] font-semibold text-indigo-600 hover:underline dark:text-indigo-300">
+              {Slide.linkLabel} <ArrowRight size={14} aria-hidden />
+            </Link>
+            <div className="flex gap-1.5">
+              {CAROUSEL.map((_, i) => (
+                <button
+                  key={i}
+                  onClick={() => setSlide(i)}
+                  aria-label={`Show update ${i + 1}`}
+                  aria-current={i === slide}
+                  className={`h-1.5 rounded-full transition-all duration-300 ${i === slide ? "w-5 bg-indigo-600 dark:bg-indigo-300" : "w-1.5 bg-stone-300 dark:bg-stone-700"}`}
+                />
+              ))}
+            </div>
+          </div>
         </div>
       </Card>
 
-      {/* Filter analytics */}
-      <Card className="mb-6 p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div>
-            <p className="mb-1.5 text-[13px] font-semibold text-stone-900 dark:text-stone-100">FILTER ANALYTICS</p>
-            <div className="flex gap-2">
-              <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Start date" className="h-10" />
-              <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} aria-label="End date" className="h-10" />
-            </div>
-          </div>
-          <Button onClick={() => load(startDate, endDate)}>Search</Button>
-          <Button variant="secondary" onClick={() => setShowFilters((v) => !v)}>FILTERS</Button>
+      {/* ---------------- Filters (dates only affect money + sign-up figures) ---------------- */}
+      {showMoney && (
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-[17px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">Overview</h2>
+          <p className="text-[13px] text-stone-500 dark:text-stone-400">Earnings and sign-ups for the dates you pick.</p>
         </div>
-        {showFilters && (
-          <div className="motion-fade-in mt-4 rounded-lg border border-stone-200 p-4 dark:border-stone-800">
-            <p className="mb-3 text-[13px] font-semibold text-stone-900 dark:text-stone-100">Analytics Filters</p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-[13px] font-medium text-stone-700 dark:text-stone-300">Filter by date</label>
-                <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="h-10" />
-              </div>
-              <div>
-                <label className="mb-1 block text-[13px] font-medium text-stone-700 dark:text-stone-300">Course</label>
-                <Select value={courseFilter} onChange={(e) => setCourseFilter(e.target.value)} className="h-10">
-                  <option value="all">All courses</option>
-                </Select>
-              </div>
-              <div className="flex items-end">
-                <Button onClick={() => { setShowFilters(false); load(startDate, endDate); }}>Apply Filter</Button>
-              </div>
-            </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 dark:border-stone-800 dark:bg-stone-900" role="group" aria-label="Date range presets">
+            {PRESETS.map((p) => (
+              <button
+                key={p.days}
+                onClick={() => applyPreset(p.days)}
+                aria-pressed={activePreset === p.days}
+                className={`h-8 rounded-md px-3 text-[13px] font-medium transition ${activePreset === p.days ? "bg-brand-700 text-white shadow-sm" : "text-stone-600 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800"}`}
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
-        )}
-      </Card>
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => { e.preventDefault(); load(startDate, endDate); }}
+          >
+            <CalendarRange size={16} className="hidden text-stone-400 sm:block" aria-hidden />
+            <Input type="date" value={startDate} max={endDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Start date" className="h-9 w-[140px]" />
+            <span className="text-stone-400" aria-hidden>–</span>
+            <Input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} aria-label="End date" className="h-9 w-[140px]" />
+            <Button type="submit" disabled={loading}>{loading ? "Loading..." : "Apply"}</Button>
+          </form>
+        </div>
+      </div>
+      )}
 
       <ErrorBox message={error} />
-      {loading && !stats ? (
-        <Loading label="Loading dashboard statistics..." />
-      ) : (
-        <div className={`transition-opacity duration-300 ${loading ? "opacity-60" : "opacity-100"}`}>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {cards.map((c, i) => {
-              const Icon = c.icon;
-              return (
-                <Reveal key={c.label} delay={Math.min(i * 50, 200)} className="h-full">
-                  <Card className="relative h-full p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md">
-                    <Icon size={16} className="absolute right-4 top-4 text-stone-400 dark:text-stone-500" />
-                    <p className="pr-6 text-[11px] font-medium uppercase tracking-wider text-stone-500 dark:text-stone-400">{c.label.toUpperCase()}</p>
-                    <p className="mt-2 text-[26px] font-semibold tabular-nums leading-8 text-stone-900 dark:text-stone-100">
-                      {c.kind === "inr" ? <AnimatedINR value={c.num} start={!!stats} /> : <AnimatedCount value={c.num} start={!!stats} />}
-                    </p>
-                    {c.sub && <p className="mt-1 text-xs text-stone-500 dark:text-stone-400">{c.sub}</p>}
-                  </Card>
-                </Reveal>
-              );
-            })}
-          </div>
 
-          <div className="mt-4 grid gap-4 lg:grid-cols-2">
-            <Reveal delay={100} className="h-full">
-              <Card className="h-full p-4">
-                <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">VIDEO STORAGE</p>
-                <p className="mt-2 text-[26px] font-semibold tabular-nums leading-8 text-stone-900 dark:text-stone-100"><CountUp value={storageMb} start={!!stats} />{" "}MB{" "}<span className="text-base font-medium text-stone-500 dark:text-stone-400">of{" "}{(limitGb).toFixed(2)}{" "}TB</span></p>
-                <p className="mt-1 text-[13px] text-stone-500 dark:text-stone-400">Plan: {stats?.storage_plan || "FREE"} — {storagePct.toFixed(1)}% used</p>
-                <div className="mt-3 h-2 w-full rounded-full bg-stone-200 dark:bg-stone-800">
-                  <div className="h-2 rounded-full bg-brand-700 transition-[width] duration-500 ease-out" style={{ width: barsIn ? `${Math.max(storagePct, 1)}%` : "0%" }} />
-                </div>
-                <div className="mt-4 flex gap-2">
-                  <Link href="/dashboard/settings"><Button variant="secondary">Storage Plan</Button></Link>
-                  <Button variant="secondary" onClick={() => openPayModal("storage")}>Buy Storage</Button>
-                </div>
-              </Card>
-            </Reveal>
-            <Reveal delay={150} className="h-full">
-              <Card className="h-full p-4">
-              <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">PAYMENT GATEWAY</p>
-              <p className="mt-2 text-[26px] font-semibold tabular-nums leading-8 text-stone-900 dark:text-stone-100">
-                Cashfree{" "}
-                {gwStatus ? (
-                  <Badge tone={cashfreeConfigured ? "green" : "slate"}>
-                    {cashfreeConfigured ? `CONFIGURED${cashfreeEnv ? ` — ${cashfreeEnv}` : ""}` : "NOT CONFIGURED"}
-                  </Badge>
-                ) : (
-                  <Badge tone="slate">STATUS UNAVAILABLE</Badge>
-                )}
-              </p>
-              <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">
-                {gwStatus
-                  ? cashfreeConfigured
-                    ? `Cashfree is configured${cashfreeEnv ? ` (${cashfreeEnv})` : ""}. Student payments go through Cashfree.`
-                    : "Cashfree — Not configured. Add your Cashfree keys in the hosting dashboard to activate payments."
-                  : "Live gateway status is unavailable right now — the backend integration-status endpoint did not respond."}
-              </p>
-              {gw?.merchant_id && <p className="mt-1 text-sm text-stone-500 dark:text-stone-400">Merchant ID: {gw.merchant_id}</p>}
-              <p className="mt-2 flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                <ShieldCheck size={14} className="shrink-0" /> Secure API Channel
-              </p>
-              <div className="mt-3">
-                <Link href="/dashboard/integrations"><Button variant="secondary">View Integrations</Button></Link>
+      {/* ---------------- KPI cards ---------------- */}
+      <div className={`grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4 transition-opacity duration-300 ${loading && stats ? "opacity-60" : "opacity-100"}`}>
+        {kpis.map((c, i) => {
+          const Icon = c.icon;
+          const body = (
+            <Card className="group relative h-full overflow-hidden p-4 transition-all sm:p-5 duration-300 hover:-translate-y-0.5 hover:shadow-md">
+              <div className="flex items-start justify-between">
+                <span className={`flex h-10 w-10 items-center justify-center rounded-xl ring-1 ring-inset ${c.tint}`}>
+                  <Icon size={19} aria-hidden />
+                </span>
+                {c.href && <ArrowUpRight size={16} className="text-stone-300 transition group-hover:text-stone-500 dark:text-stone-600 dark:group-hover:text-stone-400" aria-hidden />}
               </div>
-              </Card>
+              <p className="mt-4 text-[13px] font-medium text-stone-500 dark:text-stone-400">{c.label}</p>
+              <p className="mt-1 text-[21px] font-semibold leading-8 sm:text-[26px] tracking-tight text-stone-900 dark:text-stone-100">
+                {loading && !stats ? <span className="motion-skeleton inline-block h-7 w-24 rounded" /> : c.kind === "inr" ? <AnimatedINR value={c.num} start={start} /> : <AnimatedCount value={c.num} start={start} />}
+              </p>
+              <p className="mt-1 text-xs text-stone-400 dark:text-stone-500">{c.sub}</p>
+            </Card>
+          );
+          return (
+            <Reveal key={c.label} delay={Math.min(i * 50, 200)} className="h-full">
+              {c.href ? <Link href={c.href} className="block h-full rounded-[10px]">{body}</Link> : body}
             </Reveal>
-          </div>
-        </div>
+          );
+        })}
+      </div>
+
+      {/* ---------------- Revenue chart + order status ---------------- */}
+      {showMoney && (
+      <div className="grid gap-4 lg:grid-cols-3">
+        <Reveal delay={50} className="h-full lg:col-span-2">
+          <Card className="h-full p-5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="flex items-center gap-2 text-[13px] font-medium text-stone-500 dark:text-stone-400">
+                  <BarChart3 size={15} aria-hidden /> Revenue
+                </p>
+                <p className="mt-1 text-[22px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">
+                  <AnimatedINR value={rangeRevenue} start={start} />
+                </p>
+                <p className="text-xs text-stone-400 dark:text-stone-500">
+                  {rangePaidOrders} paid order{rangePaidOrders === 1 ? "" : "s"} · {series.length} day{series.length === 1 ? "" : "s"}
+                </p>
+              </div>
+              <div className="inline-flex rounded-lg border border-stone-200 p-0.5 dark:border-stone-800" role="group" aria-label="Revenue view">
+                <button onClick={() => setChartView("chart")} aria-pressed={chartView === "chart"} className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium transition ${chartView === "chart" ? "bg-stone-100 text-stone-900 dark:bg-stone-800 dark:text-stone-100" : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"}`}>
+                  <BarChart3 size={13} aria-hidden /> Chart
+                </button>
+                <button onClick={() => setChartView("table")} aria-pressed={chartView === "table"} className={`inline-flex h-7 items-center gap-1 rounded-md px-2.5 text-[12px] font-medium transition ${chartView === "table" ? "bg-stone-100 text-stone-900 dark:bg-stone-800 dark:text-stone-100" : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"}`}>
+                  <Table2 size={13} aria-hidden /> Table
+                </button>
+              </div>
+            </div>
+            <div className="mt-4">
+              {loading && !stats ? (
+                <div className="motion-skeleton h-[248px] w-full rounded-lg" />
+              ) : series.length === 0 ? (
+                <p className="py-16 text-center text-[13px] text-stone-500 dark:text-stone-400">No revenue data for this range.</p>
+              ) : rangeRevenue === 0 && chartView === "chart" ? (
+                <div className="flex h-[248px] flex-col items-center justify-center rounded-lg border border-dashed border-stone-200 text-center dark:border-stone-800">
+                  <BarChart3 size={22} className="text-stone-300 dark:text-stone-600" aria-hidden />
+                  <p className="mt-2 text-[13px] font-medium text-stone-600 dark:text-stone-300">No paid orders between these dates</p>
+                  <p className="text-xs text-stone-400 dark:text-stone-500">Try a wider range, like 30D or 90D.</p>
+                </div>
+              ) : (
+                <RevenueChart data={series} view={chartView} />
+              )}
+            </div>
+          </Card>
+        </Reveal>
+
+        <Reveal delay={100} className="h-full">
+          <Card className="flex h-full flex-col p-5">
+            <div className="flex items-start justify-between">
+              <div>
+                <p className="flex items-center gap-2 text-[13px] font-medium text-stone-500 dark:text-stone-400">
+                  <ShoppingCart size={15} aria-hidden /> Order status
+                </p>
+                <p className="mt-1 text-[22px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">
+                  <AnimatedCount value={stats?.total_orders ?? 0} start={start} /> <span className="text-sm font-medium text-stone-400">orders</span>
+                </p>
+                <p className="text-xs text-stone-400 dark:text-stone-500">All time</p>
+              </div>
+              <Link href="/dashboard/orders" className="text-[13px] font-medium text-brand-700 hover:underline dark:text-brand-300">View all</Link>
+            </div>
+            <div className="mt-5 flex-1">
+              {loading && !stats ? <div className="motion-skeleton h-28 w-full rounded-lg" /> : <OrderStatusBreakdown counts={stats?.order_status_counts ?? {}} />}
+            </div>
+            {(stats?.order_status_counts?.PENDING ?? 0) > 0 && (
+              <Link
+                href="/dashboard/orders"
+                className="mt-4 flex items-center gap-3 rounded-lg border border-amber-200 bg-amber-50/70 px-3.5 py-3 text-[13px] transition hover:bg-amber-50 dark:border-amber-900/60 dark:bg-amber-950/30 dark:hover:bg-amber-950/50"
+              >
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-700 dark:bg-amber-900/50 dark:text-amber-300">
+                  <ShoppingCart size={15} aria-hidden />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium text-stone-900 dark:text-stone-100">
+                    {stats?.order_status_counts?.PENDING} pending order{stats?.order_status_counts?.PENDING === 1 ? "" : "s"}
+                  </span>
+                  <span className="block text-xs text-stone-500 dark:text-stone-400">Follow up so the student can finish paying</span>
+                </span>
+                <ArrowRight size={15} className="shrink-0 text-stone-400" aria-hidden />
+              </Link>
+            )}
+          </Card>
+        </Reveal>
+      </div>
+      )}
+
+      {/* ---------------- Secondary stats ---------------- */}
+      {showMoney && (
+      <Card className="grid grid-cols-2 divide-stone-100 dark:divide-stone-800 lg:grid-cols-4 lg:divide-x">
+        {secondary.map((c) => {
+          const Icon = c.icon;
+          const inner = (
+            <div className="flex items-center gap-3 p-4 sm:px-5">
+              <Icon size={20} className={`shrink-0 ${c.tint}`} aria-hidden />
+              <div className="min-w-0">
+                <p className="text-[20px] font-semibold leading-7 tracking-tight text-stone-900 dark:text-stone-100">
+                  <AnimatedCount value={c.num} start={start} />
+                </p>
+                <p className="truncate text-xs text-stone-500 dark:text-stone-400">{c.label} · {c.sub}</p>
+              </div>
+            </div>
+          );
+          return c.href ? (
+            <Link key={c.label} href={c.href} className="transition-colors hover:bg-stone-50 dark:hover:bg-stone-800/50">{inner}</Link>
+          ) : (
+            <div key={c.label}>{inner}</div>
+          );
+        })}
+      </Card>
+      )}
+
+      {/* ---------------- Activity ---------------- */}
+      {!(ordersHidden && studentsHidden) && (
+      <div className="grid gap-4 lg:grid-cols-3">
+        {!ordersHidden && (
+        <Reveal delay={50} className="h-full lg:col-span-2">
+          <Card className="h-full overflow-hidden">
+            <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 dark:border-stone-800">
+              <div>
+                <p className="font-semibold text-stone-900 dark:text-stone-100">Recent orders</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400">Latest purchases across all courses</p>
+              </div>
+              <Link href="/dashboard/orders" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 hover:underline dark:text-brand-300">
+                All orders <ArrowRight size={14} aria-hidden />
+              </Link>
+            </div>
+            {ordersError ? (
+              <div className="p-5"><ErrorBox message={ordersError} /></div>
+            ) : recentOrders === null ? (
+              <div className="space-y-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="motion-skeleton h-9 rounded" />)}</div>
+            ) : recentOrders.length === 0 ? (
+              <p className="p-10 text-center text-[13px] text-stone-500 dark:text-stone-400">No orders yet.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[560px] text-left text-[13px]">
+                  <thead className="bg-stone-50/70 text-[11px] uppercase tracking-wider text-stone-500 dark:bg-stone-900 dark:text-stone-400">
+                    <tr>
+                      <th className="px-5 py-2.5 font-medium">Student</th>
+                      <th className="px-3 py-2.5 font-medium">Course</th>
+                      <th className="px-3 py-2.5 font-medium">Date</th>
+                      <th className="px-3 py-2.5 font-medium">Status</th>
+                      <th className="px-5 py-2.5 text-right font-medium">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-stone-100 dark:divide-stone-800">
+                    {recentOrders.map((o) => {
+                      const name = orderStudent(o);
+                      const status = String(o.status || "—").toUpperCase();
+                      return (
+                        <tr key={String(o.id)} className="transition-colors hover:bg-stone-50 dark:hover:bg-stone-800/40">
+                          <td className="px-5 py-3">
+                            <div className="flex items-center gap-2.5">
+                              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold ${AVATAR_TINTS[Number(o.student_id ?? o.id) % AVATAR_TINTS.length || 0]}`}>{initials(name)}</span>
+                              <span className="font-medium text-stone-900 dark:text-stone-100">{name}</span>
+                            </div>
+                          </td>
+                          <td className="max-w-[200px] truncate px-3 py-3 text-stone-600 dark:text-stone-300" title={orderItems(o)}>{orderItems(o)}</td>
+                          <td className="whitespace-nowrap px-3 py-3 text-stone-500 dark:text-stone-400">{relativeDay(o.created_at || o.date)}</td>
+                          <td className="px-3 py-3"><Badge tone={STATUS_TONE[status] ?? "slate"}>{status}</Badge></td>
+                          <td className="tnum px-5 py-3 text-right font-semibold text-stone-900 dark:text-stone-100">{formatINR(o.amount ?? o.total_amount)}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
+        </Reveal>
+        )}
+
+        {!studentsHidden && (
+        <Reveal delay={100} className={`h-full ${ordersHidden ? "lg:col-span-3" : ""}`}>
+          <Card className="h-full overflow-hidden">
+            <div className="flex items-center justify-between border-b border-stone-100 px-5 py-4 dark:border-stone-800">
+              <div>
+                <p className="font-semibold text-stone-900 dark:text-stone-100">New students</p>
+                <p className="text-xs text-stone-500 dark:text-stone-400">Most recent sign-ups</p>
+              </div>
+              <Link href="/dashboard/students" className="inline-flex items-center gap-1 text-[13px] font-medium text-brand-700 hover:underline dark:text-brand-300">
+                All <ArrowRight size={14} aria-hidden />
+              </Link>
+            </div>
+            {studentsError ? (
+              <div className="p-5"><ErrorBox message={studentsError} /></div>
+            ) : newStudents === null ? (
+              <div className="space-y-3 p-5">{[0, 1, 2].map((i) => <div key={i} className="motion-skeleton h-10 rounded" />)}</div>
+            ) : newStudents.length === 0 ? (
+              <p className="p-10 text-center text-[13px] text-stone-500 dark:text-stone-400">No students yet.</p>
+            ) : (
+              <ul className="divide-y divide-stone-100 dark:divide-stone-800">
+                {newStudents.map((s) => {
+                  const name = s.name || s.full_name || "Unnamed student";
+                  const place = [s.city, s.state].filter(Boolean).join(", ");
+                  return (
+                    <li key={String(s.id)}>
+                      <Link href={`/dashboard/students/${s.id}`} className="flex items-center gap-3 px-5 py-3 transition-colors hover:bg-stone-50 dark:hover:bg-stone-800/40">
+                        <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${AVATAR_TINTS[Number(s.id) % AVATAR_TINTS.length || 0]}`}>{initials(name)}</span>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-[13px] font-medium text-stone-900 dark:text-stone-100">{name}</p>
+                          <p className="truncate text-xs text-stone-500 dark:text-stone-400">{place || s.email || "—"}</p>
+                        </div>
+                        <span className="shrink-0 text-xs text-stone-400 dark:text-stone-500">{relativeDay(s.signup_date || s.created_at)}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Card>
+        </Reveal>
+        )}
+      </div>
+      )}
+
+      {/* ---------------- Storage + gateway ---------------- */}
+      {showMoney && (
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Reveal delay={50} className="h-full">
+          <Card className="h-full p-5">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600 ring-1 ring-inset ring-indigo-100 dark:bg-indigo-950/60 dark:text-indigo-400 dark:ring-indigo-900/60">
+                <HardDrive size={19} aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-semibold text-stone-900 dark:text-stone-100">Video storage</p>
+                  <Badge tone="indigo">{stats?.storage_plan || "FREE"} PLAN</Badge>
+                </div>
+                <p className="mt-1 text-[22px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">
+                  <span className="tnum"><CountUp value={storageMb} start={start} /></span> MB{" "}
+                  <span className="text-sm font-medium text-stone-400">of {(limitGb / 1024).toFixed(2)} TB</span>
+                </p>
+              </div>
+            </div>
+            <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-stone-100 dark:bg-stone-800">
+              <div className="h-2 rounded-full bg-gradient-to-r from-indigo-500 to-sky-500 transition-[width] duration-700 ease-out" style={{ width: barsIn ? `${Math.max(storagePct, 1)}%` : "0%" }} />
+            </div>
+            <p className="mt-1.5 text-xs text-stone-500 dark:text-stone-400">{storagePct.toFixed(1)}% used</p>
+            <div className="mt-4 flex gap-2">
+              <Link href="/dashboard/settings"><Button variant="secondary">Storage Plan</Button></Link>
+              <Button onClick={() => openPayModal("storage")}>Buy Storage</Button>
+            </div>
+          </Card>
+        </Reveal>
+
+        <Reveal delay={100} className="h-full">
+          <Card className="h-full p-5">
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-100 dark:bg-emerald-950/60 dark:text-emerald-400 dark:ring-emerald-900/60">
+                <ShieldCheck size={19} aria-hidden />
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-semibold text-stone-900 dark:text-stone-100">Payment gateway</p>
+                  {gwStatus ? (
+                    <Badge tone={cashfreeConfigured ? "green" : "amber"}>
+                      {cashfreeConfigured ? `CONFIGURED${cashfreeEnv ? ` — ${cashfreeEnv}` : ""}` : "NOT CONFIGURED"}
+                    </Badge>
+                  ) : (
+                    <Badge tone="slate">STATUS UNAVAILABLE</Badge>
+                  )}
+                </div>
+                <p className="mt-1 text-[22px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">Cashfree</p>
+              </div>
+            </div>
+            <p className="mt-3 text-[13px] text-stone-500 dark:text-stone-400">
+              {gwStatus
+                ? cashfreeConfigured
+                  ? `Cashfree is configured${cashfreeEnv ? ` (${cashfreeEnv})` : ""}. Student payments go through Cashfree.`
+                  : "Not configured yet. Add your Cashfree keys in the hosting dashboard to activate payments."
+                : "Live gateway status is unavailable right now — the backend integration-status endpoint did not respond."}
+            </p>
+            {gw?.merchant_id && <p className="mt-1 text-[13px] text-stone-500 dark:text-stone-400">Merchant ID: {gw.merchant_id}</p>}
+            <div className="mt-4 flex items-center justify-between gap-2">
+              <Link href="/dashboard/integrations"><Button variant="secondary">View Integrations</Button></Link>
+              <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                <ShieldCheck size={14} className="shrink-0" aria-hidden /> Secure API channel
+              </span>
+            </div>
+          </Card>
+        </Reveal>
+      </div>
       )}
 
       <Modal open={payModal !== null} title={payModal === "wallet" ? "Wallet Top-up" : "Buy Storage"} onClose={() => setPayModal(null)}>

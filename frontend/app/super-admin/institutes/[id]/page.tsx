@@ -3,7 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { ApiError, formatDate, platformApi, type PlatformInstitute, type PlatformPlan } from "@/lib/api";
-import { Badge, BannerHeader, Button, Card, ErrorBox, Field, Loading, Select } from "@/components/ui";
+import { Badge, BannerHeader, Button, Card, ErrorBox, Field, Input, Loading, Select } from "@/components/ui";
 
 export default function SuperAdminInstituteDetailPage() {
   const params = useParams();
@@ -18,6 +18,12 @@ export default function SuperAdminInstituteDetailPage() {
   const [planId, setPlanId] = useState("");
   const [billingCycle, setBillingCycle] = useState<"monthly" | "yearly">("monthly");
   const [subStatus, setSubStatus] = useState("active");
+
+  // Payment gateway form (only the platform Super Admin can change keys).
+  const [cfAppId, setCfAppId] = useState("");
+  const [cfSecret, setCfSecret] = useState("");
+  const [cfEnv, setCfEnv] = useState<"sandbox" | "prod">("sandbox");
+  const [cfTest, setCfTest] = useState<{ ok: boolean; message: string } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -88,6 +94,55 @@ export default function SuperAdminInstituteDetailPage() {
     }
   }
 
+  async function saveCashfree(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy("cf-save");
+    setError(null);
+    setNotice(null);
+    setCfTest(null);
+    try {
+      const status = await platformApi.institutes.cashfree.save(id, { app_id: cfAppId.trim(), secret: cfSecret.trim(), environment: cfEnv });
+      setInst((prev) => (prev ? { ...prev, cashfree: status } : prev));
+      setCfAppId("");
+      setCfSecret("");
+      setNotice(`Cashfree keys saved for ${inst?.name || "this institute"} (${status.environment}). Use "Test connection" to check them.`);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save the Cashfree keys.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function testCashfree() {
+    setBusy("cf-test");
+    setError(null);
+    setCfTest(null);
+    try {
+      setCfTest(await platformApi.institutes.cashfree.test(id));
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not test the Cashfree keys.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function removeCashfree() {
+    if (!window.confirm(`Remove the Cashfree keys for ${inst?.name || "this institute"}? Students will not be able to pay until new keys are saved.`)) return;
+    setBusy("cf-remove");
+    setError(null);
+    setNotice(null);
+    setCfTest(null);
+    try {
+      const status = await platformApi.institutes.cashfree.remove(id);
+      setInst((prev) => (prev ? { ...prev, cashfree: status } : prev));
+      setNotice("Cashfree keys removed.");
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not remove the Cashfree keys.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   if (loading) return <Loading label="Loading institute..." />;
 
   return (
@@ -138,7 +193,7 @@ export default function SuperAdminInstituteDetailPage() {
             </div>
             {inst.admins && inst.admins.length > 0 && (
               <div className="mt-4">
-                <p className="text-[13px] font-medium text-stone-500 dark:text-stone-400">Admins</p>
+                <p className="text-[13px] font-medium text-stone-500 dark:text-stone-400">Users &amp; roles</p>
                 <ul className="mt-1 space-y-1 text-sm">
                   {inst.admins.map((a) => (
                     <li key={String(a.id ?? a.username)}>
@@ -196,30 +251,61 @@ export default function SuperAdminInstituteDetailPage() {
           </Card>
 
           <Card className="p-5">
-            <h2 className="text-base font-semibold">Cashfree (read-only)</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base font-semibold">Payment gateway (Cashfree)</h2>
+              {inst.cashfree?.configured ? <Badge tone="green">Configured</Badge> : <Badge tone="amber">Not configured</Badge>}
+            </div>
             <p className="mt-1 text-[13px] text-stone-500 dark:text-stone-400">
-              Payment keys are managed by the institute admin in their own Integrations page. The platform panel shows status only — full keys are never visible here.
+              Only the platform Super Admin can set or change these keys. The institute sees a read-only status. Saved keys are encrypted and never shown again; only a masked App ID is displayed.
             </p>
-            {inst.cashfree ? (
-              <div className="mt-3 space-y-1 text-sm">
-                <p>
-                  Status:{" "}
-                  {inst.cashfree.configured ? (
-                    <Badge tone="green">Configured</Badge>
-                  ) : (
-                    <Badge tone="slate">Not configured</Badge>
-                  )}
+            {inst.cashfree && (
+              <div className="mt-3 grid gap-2 rounded-lg border border-stone-200 p-3 text-sm sm:grid-cols-3 dark:border-stone-800">
+                <p className="text-stone-600 dark:text-stone-300">Environment: <span className="font-medium">{inst.cashfree.environment || "—"}</span></p>
+                <p className="text-stone-600 dark:text-stone-300">
+                  Source:{" "}
+                  <span className="font-medium">
+                    {inst.cashfree.source === "db" ? "Saved for this institute" : inst.cashfree.source === "env" ? "Platform default (server env)" : "None"}
+                  </span>
                 </p>
-                <p className="text-stone-600 dark:text-stone-300">Environment: {inst.cashfree.environment || "—"}</p>
-                <p className="text-stone-600 dark:text-stone-300">Source: {inst.cashfree.source || "—"}</p>
-                {(inst.cashfree.masked_app_id || inst.cashfree.masked) && (
-                  <p className="text-stone-600 dark:text-stone-300">
-                    App ID: <span className="font-mono">{inst.cashfree.masked_app_id || inst.cashfree.masked}</span>
-                  </p>
+                <p className="text-stone-600 dark:text-stone-300">
+                  App ID: <span className="font-mono">{inst.cashfree.masked_app_id || inst.cashfree.masked || "—"}</span>
+                </p>
+              </div>
+            )}
+            <form onSubmit={saveCashfree} className="mt-4 grid gap-4 sm:grid-cols-3" autoComplete="off">
+              <Field label="App ID" required>
+                <Input value={cfAppId} onChange={(e) => setCfAppId(e.target.value)} placeholder={inst.cashfree?.configured ? "Enter a new App ID to replace" : "Cashfree App ID"} required minLength={5} autoComplete="off" />
+              </Field>
+              <Field label="Secret key" required>
+                <Input type="password" value={cfSecret} onChange={(e) => setCfSecret(e.target.value)} placeholder="Cashfree secret key" required minLength={5} autoComplete="new-password" />
+              </Field>
+              <Field label="Environment" required>
+                <Select value={cfEnv} onChange={(e) => setCfEnv(e.target.value as "sandbox" | "prod")}>
+                  <option value="sandbox">Sandbox (testing)</option>
+                  <option value="prod">Production (live payments)</option>
+                </Select>
+              </Field>
+              <div className="flex flex-wrap items-center gap-2 sm:col-span-3">
+                <Button type="submit" disabled={busy === "cf-save"}>
+                  {busy === "cf-save" ? "Saving..." : inst.cashfree?.source === "db" ? "Replace keys" : "Save keys"}
+                </Button>
+                <Button type="button" variant="secondary" onClick={testCashfree} disabled={busy === "cf-test" || !inst.cashfree?.configured}>
+                  {busy === "cf-test" ? "Testing..." : "Test connection"}
+                </Button>
+                {inst.cashfree?.source === "db" && (
+                  <Button type="button" variant="danger" onClick={removeCashfree} disabled={busy === "cf-remove"}>
+                    {busy === "cf-remove" ? "Removing..." : "Remove keys"}
+                  </Button>
                 )}
               </div>
-            ) : (
-              <p className="mt-3 text-sm text-stone-500">Cashfree status unavailable.</p>
+            </form>
+            {cfTest && (
+              <div
+                className={`mt-3 rounded-lg border px-4 py-3 text-sm ${cfTest.ok ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300" : "border-red-200 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950 dark:text-red-300"}`}
+                role="status"
+              >
+                {cfTest.message}
+              </div>
             )}
           </Card>
         </div>

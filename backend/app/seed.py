@@ -1,8 +1,8 @@
 """Seed demo data. Idempotent: safe to run repeatedly / on every startup.
 
 Demo tenants (clearly demo data, for local development only):
-  - "Demo Academy", org_code DEMO0001, Super Admin admin / Admin@123
-  - "Second Academy", org_code SECN0002, Super Admin secondadmin / Second@123
+  - "Demo Academy", org_code DEMO0001, Admin admin / Admin@123
+  - "Second Academy", org_code SECN0002, Admin secondadmin / Second@123
     (exists ONLY for tenant-isolation verification)
 """
 from datetime import datetime, timedelta
@@ -54,6 +54,7 @@ from .models import (
 )
 from .permissions import PERMISSIONS, TEACHER_PERMISSIONS
 from .security import hash_password
+from .site_builder import ensure_site
 
 
 def _get_or_create_tenant(db: Session, name: str, org_code: str) -> Tenant:
@@ -80,7 +81,7 @@ def _ensure_admin(db: Session, tenant: Tenant, username: str, email: str, passwo
         username=username,
         email=email,
         password_hash=hash_password(password),
-        role="Super Admin",
+        role="Admin",
     )
     db.add(user)
     db.commit()
@@ -433,16 +434,33 @@ def _seed_second_academy(db: Session, tenant: Tenant) -> None:
     db.commit()
 
 
+def migrate_roles(db: Session) -> None:
+    """Institute owners used to have the role "Super Admin", which clashed
+    with the platform Super Admin. Rename them to "Admin" (idempotent)."""
+    changed = (
+        db.query(User)
+        .filter(User.role == "Super Admin")
+        .update({"role": "Admin"}, synchronize_session=False)
+    )
+    if changed:
+        db.commit()
+
+
 def seed(db: Session | None = None) -> None:
     own = db is None
     db = db or SessionLocal()
     try:
+        migrate_roles(db)
         demo = _get_or_create_tenant(db, "Demo Academy", "DEMO0001")
         _ensure_admin(db, demo, "admin", "admin@demoacademy.local", "Admin@123")
         _seed_demo_academy(db, demo)
         second = _get_or_create_tenant(db, "Second Academy", "SECN0002")
         _ensure_admin(db, second, "secondadmin", "secondadmin@demoacademy.local", "Second@123")
         _seed_second_academy(db, second)
+        # Public websites (/s/<slug>) for every institute, incl. ones created
+        # before the site builder existed.
+        for tenant in db.query(Tenant).all():
+            ensure_site(db, tenant)
     finally:
         if own:
             db.close()
