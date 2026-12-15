@@ -54,7 +54,8 @@ body { min-height: 100%; }
   }
   .motion-reveal-visible {
     opacity: 1;
-    transform: translateY(0);
+    /* "none", not translateY(0): any transform traps position:fixed children (pop-ups, save bars). */
+    transform: none;
   }
 
   @keyframes motion-fade-in {
@@ -62,7 +63,9 @@ body { min-height: 100%; }
     to { opacity: 1; transform: translateY(0); }
   }
   .motion-page-fade {
-    animation: motion-fade-in 0.25s ease-out both;
+    /* "backwards", not "both": once the fade ends no transform is left on the page,
+       so fixed pop-ups and bars inside it position against the screen. */
+    animation: motion-fade-in 0.25s ease-out backwards;
   }
 
   @keyframes motion-pop-in {
@@ -144,8 +147,15 @@ body { min-height: 100%; }
 .student-app .tap {
   transition: transform 120ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
-.student-app .tap:active {
+.student-app .tap:active,
+.admin-app .tap:active {
   transform: scale(0.97);
+}
+.admin-app {
+  -webkit-tap-highlight-color: transparent;
+}
+.admin-app .tap {
+  transition: transform 120ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
 .app-page {
   animation: app-page-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -172,7 +182,7 @@ body { min-height: 100%; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .app-page, .app-sheet, .app-fade { animation: none; }
-  .student-app .tap:active { transform: none; }
+  .student-app .tap:active, .admin-app .tap:active { transform: none; }
 }
 
 /* ---------- Institute website ---------- */

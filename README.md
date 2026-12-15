@@ -52,11 +52,25 @@ and a student learning app (web + Expo mobile).
   page transitions, and installable from the browser (web manifest + app
   icon generated in the institute's colour). Installing needs HTTPS.
 
+### Admin panel as a mobile app (phones)
+- On phones the admin panel has an app bar (institute name on main tabs; back
+  button + page title on inner pages), bottom tabs (Home, Courses, Students,
+  Orders, Menu: only pages the signed-in role can open), and a Menu sheet
+  with a profile card, light/dark switch, page search, every page as an app
+  tile, and log out. Desktop keeps the sidebar layout.
+- Lists show as cards on phones (all CrudPage lists + Orders); forms open as
+  bottom sheets; Students filters collapse behind a "Filters" button; the
+  website editor has an Edit / Preview switch and a floating save bar.
+- 16px inputs (no iOS zoom), larger tap targets, safe-area support for
+  notched phones, and nothing wider than the screen.
+- Installable: `/admin.webmanifest` + generated `/admin-icon` (needs HTTPS).
+
 ### Verification (15 Dec 2026, local)
 - Backend pytest: **154 passed**.
 - Frontend: `npx tsc --noEmit` clean; `npm run build` passes.
 - Browser tests (puppeteer + Chrome): website 26/26 (desktop + phone + editor),
-  student portal 31/31, mobile-app shell 27/27.
+  student portal 31/31, student mobile-app shell 27/27, admin mobile app +
+  desktop regression 27/27.
 
 ### Known limitations
 - Paid test series / e-books and course videos are not yet purchase- or

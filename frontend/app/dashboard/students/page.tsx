@@ -15,6 +15,8 @@ export default function StudentsPage() {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
+  // Phones show only the name search until "Filters" is tapped.
+  const [moreFilters, setMoreFilters] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -42,6 +44,8 @@ export default function StudentsPage() {
   const totalPages = Math.max(1, Math.ceil(total / 18));
   const nameOf = (s: Student) => String(s.name || s.full_name || "Student");
   const initial = (s: Student) => nameOf(s).trim().charAt(0).toUpperCase() || "?";
+  const activeFilters = [phone, email, city, state, from, to].filter(Boolean).length;
+  const extra = moreFilters ? "" : "max-sm:hidden";
 
   return (
     <div>
@@ -49,16 +53,21 @@ export default function StudentsPage() {
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Badge tone="indigo">TOTAL {total}</Badge>
       </div>
-      <Card className="mb-4 p-4">
+      <Card className="mb-4 p-3 sm:p-4">
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Input placeholder="Search by Name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
-          <Input placeholder="Search by Phone" value={phone} onChange={(e) => { setPhone(e.target.value); setPage(1); }} />
-          <Input placeholder="Search by Email" value={email} onChange={(e) => { setEmail(e.target.value); setPage(1); }} />
-          <Input placeholder="City" value={city} onChange={(e) => { setCity(e.target.value); setPage(1); }} />
-          <Input placeholder="State" value={state} onChange={(e) => { setState(e.target.value); setPage(1); }} />
-          <Input type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} aria-label="From date" />
-          <Input type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} aria-label="To date" />
-          <Button variant="secondary" onClick={() => { setSearch(""); setPhone(""); setEmail(""); setCity(""); setState(""); setFrom(""); setTo(""); setPage(1); }}>Reset Filters</Button>
+          <div className="flex gap-2">
+            <Input type="search" placeholder="Search by Name" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} />
+            <Button variant="secondary" className="shrink-0 sm:hidden" onClick={() => setMoreFilters((v) => !v)} aria-expanded={moreFilters}>
+              Filters{activeFilters ? ` (${activeFilters})` : ""}
+            </Button>
+          </div>
+          <Input className={extra} type="tel" placeholder="Search by Phone" value={phone} onChange={(e) => { setPhone(e.target.value); setPage(1); }} />
+          <Input className={extra} type="email" placeholder="Search by Email" value={email} onChange={(e) => { setEmail(e.target.value); setPage(1); }} />
+          <Input className={extra} placeholder="City" value={city} onChange={(e) => { setCity(e.target.value); setPage(1); }} />
+          <Input className={extra} placeholder="State" value={state} onChange={(e) => { setState(e.target.value); setPage(1); }} />
+          <Input className={extra} type="date" value={from} onChange={(e) => { setFrom(e.target.value); setPage(1); }} aria-label="From date" />
+          <Input className={extra} type="date" value={to} onChange={(e) => { setTo(e.target.value); setPage(1); }} aria-label="To date" />
+          <Button variant="secondary" className={extra} onClick={() => { setSearch(""); setPhone(""); setEmail(""); setCity(""); setState(""); setFrom(""); setTo(""); setPage(1); }}>Reset Filters</Button>
         </div>
       </Card>
       <ErrorBox message={error} />

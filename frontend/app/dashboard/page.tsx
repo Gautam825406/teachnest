@@ -384,14 +384,14 @@ export default function DashboardPage() {
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-sm">
             <Megaphone size={18} aria-hidden />
           </span>
-          <div key={slide} className="motion-fade-in min-w-0 flex-1">
+          <div key={slide} className="motion-fade-in min-w-[12rem] flex-1">
             <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-indigo-600 dark:text-indigo-300">
               <SlideIcon size={12} aria-hidden /> Updates &amp; News
             </p>
             <p className="mt-0.5 font-semibold text-stone-900 dark:text-stone-100">{Slide.title}</p>
             <p className="text-[13px] text-stone-500 dark:text-stone-400">{Slide.body}</p>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex w-full items-center justify-between gap-4 sm:w-auto">
             <Link href={Slide.link} className="inline-flex items-center gap-1 text-[13px] font-semibold text-indigo-600 hover:underline dark:text-indigo-300">
               {Slide.linkLabel} <ArrowRight size={14} aria-hidden />
             </Link>
@@ -417,7 +417,7 @@ export default function DashboardPage() {
           <h2 className="text-[17px] font-semibold tracking-tight text-stone-900 dark:text-stone-100">Overview</h2>
           <p className="text-[13px] text-stone-500 dark:text-stone-400">Earnings and sign-ups for the dates you pick.</p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 dark:border-stone-800 dark:bg-stone-900" role="group" aria-label="Date range presets">
             {PRESETS.map((p) => (
               <button
@@ -431,13 +431,13 @@ export default function DashboardPage() {
             ))}
           </div>
           <form
-            className="flex items-center gap-2"
+            className="flex w-full min-w-0 items-center gap-2 sm:w-auto"
             onSubmit={(e) => { e.preventDefault(); load(startDate, endDate); }}
           >
             <CalendarRange size={16} className="hidden text-stone-400 sm:block" aria-hidden />
-            <Input type="date" value={startDate} max={endDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Start date" className="h-9 w-[140px]" />
+            <Input type="date" value={startDate} max={endDate} onChange={(e) => setStartDate(e.target.value)} aria-label="Start date" className="h-9 min-w-0 flex-1 sm:h-9 sm:w-[140px] sm:flex-none" />
             <span className="text-stone-400" aria-hidden>–</span>
-            <Input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} aria-label="End date" className="h-9 w-[140px]" />
+            <Input type="date" value={endDate} min={startDate} onChange={(e) => setEndDate(e.target.value)} aria-label="End date" className="h-9 min-w-0 flex-1 sm:h-9 sm:w-[140px] sm:flex-none" />
             <Button type="submit" disabled={loading}>{loading ? "Loading..." : "Apply"}</Button>
           </form>
         </div>

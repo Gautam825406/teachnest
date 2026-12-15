@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   Archive,
+  ArrowLeft,
   BarChart3,
   Bell,
   BookMarked,
@@ -19,9 +20,9 @@ import {
   Image,
   KeyRound,
   LayoutDashboard,
+  LayoutGrid,
   LifeBuoy,
   LogOut,
-  Menu,
   Moon,
   Newspaper,
   Package,
@@ -95,6 +96,35 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "Account Settings": Settings,
 };
 
+/** Colours for the app-style menu tiles on phones (cycled by position). */
+const TINTS = ["#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#8b5cf6", "#14b8a6", "#ec4899", "#64748b", "#f97316"];
+
+/** Bottom-tab candidates on phones, in priority order; the first four the
+ *  signed-in role may open become tabs, then "Menu". */
+const TAB_CANDIDATES: { label: string; short: string; href: string }[] = [
+  { label: "Dashboard", short: "Home", href: "/dashboard" },
+  { label: "Courses", short: "Courses", href: "/dashboard/courses" },
+  { label: "Students", short: "Students", href: "/dashboard/students" },
+  { label: "Purchases & Orders", short: "Orders", href: "/dashboard/orders" },
+  { label: "Student Doubts", short: "Doubts", href: "/dashboard/doubts" },
+  { label: "Test Series", short: "Tests", href: "/dashboard/test-series" },
+  { label: "Website", short: "Website", href: "/dashboard/website" },
+];
+
+/** Title for the phone app bar: the nav label of this page, or of its closest parent. */
+function titleFor(pathname: string): string {
+  const exact = ALL_NAV_ITEMS.find((i) => i.href === pathname);
+  if (exact) return exact.label;
+  let best: NavItem | undefined;
+  for (const i of ALL_NAV_ITEMS) {
+    const h = i.href.split("?")[0];
+    if (h !== "/dashboard" && pathname.startsWith(h + "/") && (!best || h.length > best.href.split("?")[0].length)) best = i;
+  }
+  if (best) return best.label;
+  if (pathname.endsWith("/new")) return "Add new";
+  return "TeachNest";
+}
+
 function applyTheme(dark: boolean) {
   document.documentElement.classList.toggle("dark", dark);
   localStorage.setItem("cw_theme", dark ? "dark" : "light");
@@ -114,6 +144,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [dark, setDark] = useState(false);
   const [drawer, setDrawer] = useState(false);
+  // Phone "Menu" bottom sheet (replaces the drawer on small screens).
+  const [sheet, setSheet] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -188,6 +220,29 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     [user], // eslint-disable-line react-hooks/exhaustive-deps -- visible() depends only on user
   );
   const pageAllowed = visible(pathname);
+  const tabs = useMemo(
+    () => TAB_CANDIDATES.filter((t) => visible(t.href)).slice(0, 4),
+    [user], // eslint-disable-line react-hooks/exhaustive-deps -- visible() depends only on user
+  );
+  // Tab pages show the institute in the app bar; deeper pages show back + title.
+  const onTab = tabs.some((t) => t.href === pathname) || pathname === "/dashboard";
+  const tabActive = (href: string) => (href === "/dashboard" ? pathname === href : pathname === href || pathname.startsWith(href + "/"));
+  const pageTitle = titleFor(pathname);
+  const goBack = () => {
+    if (window.history.length > 1) router.back();
+    else router.push("/dashboard");
+  };
+  // Close the menu sheet whenever the page changes.
+  useEffect(() => { setSheet(false); }, [pathname]);
+  // Lock page scroll behind the sheet.
+  useEffect(() => {
+    if (!sheet) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setSheet(false); };
+    window.addEventListener("keydown", onKey);
+    return () => { document.body.style.overflow = prev; window.removeEventListener("keydown", onKey); };
+  }, [sheet]);
   const hasActiveChild = (item: NavItem) => !!item.children?.some((c) => isActive(c.href));
   // A group is open if the user opened it, or — when they haven't chosen — if it holds the current page.
   const isOpen = (item: NavItem) => openGroups[item.label] ?? hasActiveChild(item);
@@ -330,10 +385,10 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <div className="flex min-h-screen bg-stone-50 dark:bg-stone-950">
+    <div className="admin-app flex min-h-screen bg-stone-50 dark:bg-stone-950">
       {/* Desktop sidebar */}
       <aside className="fixed inset-y-0 left-0 hidden w-64 border-r border-stone-200 dark:border-stone-800 lg:block">{sidebar}</aside>
-      {/* Mobile drawer */}
+      {/* Tablet drawer (the phone layout uses the Menu sheet instead) */}
       {drawer && (
         <div className="motion-fade-in fixed inset-0 z-40 lg:hidden">
           <div className="absolute inset-0 bg-black/60" onClick={() => setDrawer(false)} />
@@ -341,16 +396,40 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       )}
 
-      <div className="flex min-h-screen flex-1 flex-col lg:pl-64">
-        {/* Top bar */}
-        <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-stone-200 bg-white px-4 dark:border-stone-800 dark:bg-stone-900 sm:px-6">
-          <button className="rounded-lg p-2 text-stone-600 transition-colors duration-200 hover:bg-stone-100 dark:text-stone-300 dark:hover:bg-stone-800 lg:hidden" onClick={() => setDrawer(true)} aria-label="Open menu"><Menu size={20} /></button>
-          <Link href="/dashboard" className="flex items-center gap-2 lg:hidden" onClick={() => setDrawer(false)}>
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-700">
-              <GraduationCap size={18} className="text-white" />
-            </span>
-            <span className="text-[15px] font-semibold tracking-tight text-brand-700 dark:text-stone-100">TeachNest</span>
-          </Link>
+      {/* min-w-0 lets this column shrink to the screen, so wide content scrolls inside its card instead of being cut off */}
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col lg:pl-64">
+        {/* Phone app bar */}
+        <header className="sticky top-0 z-30 border-b border-stone-200/80 bg-white/90 pt-[env(safe-area-inset-top)] backdrop-blur-xl dark:border-stone-800 dark:bg-stone-900/90 lg:hidden">
+          <div className="flex h-14 items-center gap-1 px-2">
+            {onTab ? (
+              <Link href="/dashboard" className="tap ml-1 flex min-w-0 items-center gap-2.5">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-brand-600 to-brand-800 text-[12px] font-bold text-white shadow-sm">
+                  {initialsFor(user)}
+                </span>
+                <span className="min-w-0 leading-tight">
+                  <span className="block truncate text-[15px] font-semibold tracking-tight text-stone-900 dark:text-stone-50">{user?.tenant_name || "TeachNest"}</span>
+                  <span className="block text-[11px] text-stone-500 dark:text-stone-400">{(user?.role || "Admin")} <span className="text-emerald-600 dark:text-emerald-400">• Active</span></span>
+                </span>
+              </Link>
+            ) : (
+              <>
+                <button type="button" onClick={goBack} className="tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-stone-700 active:bg-stone-100 dark:text-stone-200 dark:active:bg-stone-800" aria-label="Back">
+                  <ArrowLeft size={21} />
+                </button>
+                <h1 className="min-w-0 truncate text-[16px] font-semibold tracking-tight text-stone-900 dark:text-stone-50">{pageTitle}</h1>
+              </>
+            )}
+            <div className="ml-auto flex items-center">
+              <button type="button" onClick={openPalette} className="tap flex h-10 w-10 items-center justify-center rounded-full text-stone-600 active:bg-stone-100 dark:text-stone-300 dark:active:bg-stone-800" aria-label="Quick find"><Search size={19} /></button>
+              <button type="button" onClick={() => setSheet(true)} className="tap ml-0.5 flex h-10 w-10 items-center justify-center rounded-full" aria-label="Open menu">
+                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-brand-700 text-[11px] font-semibold text-white ring-2 ring-brand-100 dark:ring-brand-900">{initialsFor(user)}</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        {/* Desktop top bar */}
+        <header className="sticky top-0 z-30 hidden h-14 items-center gap-3 border-b border-stone-200 bg-white px-4 dark:border-stone-800 dark:bg-stone-900 sm:px-6 lg:flex">
           <button
             onClick={openPalette}
             className="hidden h-9 flex-1 items-center gap-2 rounded-lg border border-stone-300 px-3 text-[13px] text-stone-400 hover:border-stone-400 dark:border-stone-700 dark:hover:border-stone-600 sm:flex sm:max-w-md"
@@ -389,8 +468,8 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        <main className="flex-1 px-4 py-6 sm:px-6">
-          <div className="mx-auto w-full max-w-[1200px]">
+        <main className="flex-1 px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 lg:py-6">
+          <div className="mx-auto w-full min-w-0 max-w-[1200px]">
             {pageAllowed ? (
               children
             ) : (
@@ -408,10 +487,94 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </main>
 
-        <footer className="border-t border-stone-200 px-4 py-4 text-center text-[12px] text-stone-400 dark:border-stone-800 dark:text-stone-500">
+        <footer className="hidden border-t border-stone-200 px-4 py-4 text-center lg:block text-[12px] text-stone-400 dark:border-stone-800 dark:text-stone-500">
           © All Rights Reserved. <span className="mx-1">|</span> <Link href="/dashboard/settings" className="hover:text-stone-600 hover:underline dark:hover:text-stone-300">Privacy Policy</Link> <span className="mx-1">•</span> <Link href="/dashboard/settings" className="hover:text-stone-600 hover:underline dark:hover:text-stone-300">Terms and Conditions</Link>
         </footer>
       </div>
+
+      {/* Phone bottom tabs */}
+      <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200/80 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl dark:border-stone-800 dark:bg-stone-900/95 lg:hidden" aria-label="Main">
+        <div className="mx-auto grid max-w-lg" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
+          {tabs.map((t) => {
+            const Icon = NAV_ICONS[t.label] ?? LayoutDashboard;
+            const active = tabActive(t.href) && !sheet;
+            return (
+              <Link key={t.href} href={t.href} className="tap flex h-16 flex-col items-center justify-center gap-1" aria-current={active ? "page" : undefined}>
+                <span className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-200 ${active ? "bg-brand-100 text-brand-800 dark:bg-brand-900/70 dark:text-brand-100" : "text-stone-500 dark:text-stone-400"}`}>
+                  <Icon size={20} strokeWidth={active ? 2.3 : 1.9} aria-hidden />
+                </span>
+                <span className={`text-[11px] ${active ? "font-semibold text-brand-800 dark:text-brand-100" : "text-stone-500 dark:text-stone-400"}`}>{t.short}</span>
+              </Link>
+            );
+          })}
+          <button type="button" onClick={() => setSheet(true)} className="tap flex h-16 flex-col items-center justify-center gap-1" aria-haspopup="dialog" aria-expanded={sheet}>
+            <span className={`flex h-8 w-14 items-center justify-center rounded-full transition-colors duration-200 ${sheet || (!tabs.some((t) => tabActive(t.href))) ? "bg-brand-100 text-brand-800 dark:bg-brand-900/70 dark:text-brand-100" : "text-stone-500 dark:text-stone-400"}`}>
+              <LayoutGrid size={20} aria-hidden />
+            </span>
+            <span className={`text-[11px] ${sheet || !tabs.some((t) => tabActive(t.href)) ? "font-semibold text-brand-800 dark:text-brand-100" : "text-stone-500 dark:text-stone-400"}`}>Menu</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Phone Menu sheet: every page as an app tile */}
+      {sheet && (
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <button type="button" className="app-fade absolute inset-0 bg-black/50" onClick={() => setSheet(false)} aria-label="Close menu" />
+          <div className="app-sheet absolute inset-x-0 bottom-0 flex max-h-[88vh] flex-col rounded-t-3xl bg-stone-50 shadow-2xl dark:bg-stone-950">
+            <div className="flex justify-center pb-1 pt-2.5" aria-hidden><span className="h-1.5 w-10 rounded-full bg-stone-300 dark:bg-stone-700" /></div>
+            <div className="overflow-y-auto overscroll-contain px-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">
+              {/* Profile card */}
+              <div className="flex items-center gap-3 rounded-2xl bg-gradient-to-br from-brand-700 to-brand-900 p-4 text-white shadow-md">
+                <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white/15 text-base font-bold">{initialsFor(user)}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold">{user?.tenant_name || user?.username || "TeachNest"}</span>
+                  <span className="block truncate text-[12px] text-white/75">{user?.username} · {user?.role || "Admin"}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => { const next = !dark; setDark(next); applyTheme(next); }}
+                  className="tap flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-white/15"
+                  aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
+                >
+                  {dark ? <Sun size={18} /> : <Moon size={18} />}
+                </button>
+              </div>
+
+              <button type="button" onClick={() => { setSheet(false); openPalette(); }} className="tap mt-3 flex h-11 w-full items-center gap-2.5 rounded-xl border border-stone-200 bg-white px-3.5 text-[14px] text-stone-400 dark:border-stone-800 dark:bg-stone-900">
+                <Search size={17} aria-hidden /> Search pages...
+              </button>
+
+              {nav.map((g, gi) => {
+                const tiles = g.items.flatMap((it) => (it.children ? it.children.filter((c) => !c.href.includes("?")) : [it]));
+                return (
+                  <section key={g.group} className="mt-5">
+                    <h2 className="mb-2 px-1 text-[11px] font-semibold uppercase tracking-wider text-stone-500 dark:text-stone-400">{g.group}</h2>
+                    <div className="grid grid-cols-4 gap-x-2 gap-y-3 rounded-2xl bg-white p-3 shadow-sm ring-1 ring-stone-200/70 dark:bg-stone-900 dark:ring-stone-800">
+                      {tiles.map((it, i) => {
+                        const Icon = NAV_ICONS[it.label] ?? LayoutDashboard;
+                        const active = isActive(it.href);
+                        return (
+                          <Link key={it.href + it.label} href={it.href} className="tap flex flex-col items-center gap-1.5 text-center" aria-current={active ? "page" : undefined}>
+                            <span className={`flex h-12 w-12 items-center justify-center rounded-2xl text-white shadow-sm ${active ? "ring-2 ring-offset-2 ring-brand-500 dark:ring-offset-stone-900" : ""}`} style={{ background: TINTS[(gi * 3 + i) % TINTS.length] }}>
+                              <Icon size={21} aria-hidden />
+                            </span>
+                            <span className="line-clamp-2 text-[11px] leading-tight text-stone-700 dark:text-stone-300">{it.label}</span>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+
+              <button type="button" onClick={logout} className="tap mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-white text-[15px] font-medium text-red-600 shadow-sm ring-1 ring-stone-200/70 dark:bg-stone-900 dark:text-red-400 dark:ring-stone-800">
+                <LogOut size={18} aria-hidden /> Log out
+              </button>
+              <p className="mt-3 text-center text-[11px] text-stone-400">TeachNest Admin</p>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Command palette */}
       {paletteOpen && (
