@@ -82,7 +82,7 @@ export default function LoginPage() {
               disabled={busy || demoBusy !== null}
               onClick={() => demoLogin("admin", "Admin@123")}
             >
-              {demoBusy === "admin" ? "Opening demo..." : "Try demo as Super Admin"}
+              {demoBusy === "admin" ? "Opening demo..." : "Try demo as Institute Admin"}
             </Button>
             <Button
               type="button"

@@ -1,10 +1,76 @@
-# TeachNest — Phase 2
+# TeachNest
 
-A multi-tenant coaching-institute SaaS admin panel, built from the functionality
-map in `~/workspace/your_files/classwalla-clone-functionality-map.md`
-(explored live from adminpanel.classwalla.com on 20 Nov 2026).
-Built from the spec in words only — no ClassWalla code, images or assets were
-copied. All UI text is in English.
+A multi-tenant coaching-institute SaaS: an admin panel for each institute, a
+platform Super Admin console, an automatic public website for every institute,
+and a student learning app (web + Expo mobile).
+
+## Phase 6 — Roles, institute websites & student web app (Dec 2026)
+
+### Admin vs platform Super Admin
+- **Institute Admin** manages only its own institute: students, courses, tests, website, and so on.
+  Permissions are enforced on the server by a router dependency
+  (`backend/app/access.py`), not just hidden in the menu.
+- **Platform Super Admin** (`/super-admin/login`) onboards and suspends
+  institutes, manages plans and sets each institute's Cashfree payment gateway.
+  Its login comes only from the environment — set `PLATFORM_ADMIN_USERNAME`
+  and `PLATFORM_ADMIN_PASSWORD` in `backend/.env` (git-ignored, never
+  committed) and start the backend with `--env-file .env`.
+- Redesigned admin dashboard (charts, KPI cards) and a sidebar whose groups
+  collapse and expand.
+
+### Automatic institute website — `/s/<slug>`
+- Every institute gets a public website automatically, at signup, at
+  platform onboarding and in the seed data. The Admin edits it at
+  **Dashboard → Website**, with a live preview: click a section to edit it,
+  reorder, hide, add or remove sections, set the brand colour, logo,
+  announcement bar and web address, or unpublish.
+- **Sections:** Hero (3 layouts: text + photo, full background photo,
+  centred; badge; two buttons), Stats (numbers count up), Features (with
+  icons), Courses (automatic, discount badge), Teachers (automatic, with
+  photos), How it works (steps), Video (YouTube, loads on click), About (with
+  photo), Photo gallery (up to 24 photos, full-screen viewer), Toppers and
+  Testimonials (automatic, with photos; reviews carousel), FAQ, Call to
+  action, Contact (cards + Google map).
+- Professional look: scroll-reveal animations, a sticky header, a mobile
+  menu, a floating WhatsApp button and a detailed footer.
+- **Photos:** uploads in the website editor (JPG/PNG/WebP/GIF) and a photo
+  field for each topper and testimonial (Dashboard → Toppers & Reviews).
+- **Safety:** saved text is rendered as plain text only; every saved
+  URL must be `http(s)` or `/uploads/` (`javascript:` is rejected); the public
+  payload never includes teacher or student email/phone.
+- API: `GET/PUT /api/site` (Admin), `GET /api/public/sites/{slug}` (public).
+- New database columns are added automatically at startup
+  (`backend/app/migrations.py`), so existing databases keep working.
+
+### Student web app — `/s/<slug>/login` and `/s/<slug>/learn`
+- Student login and sign-up (password or OTP; demo OTP `123456`).
+- Full student portal: home dashboard, courses and bundles (free enrol or
+  Cashfree checkout), course player, practice tests (timer, question
+  navigator, result), performance chart, assignments, doubts, live classes,
+  videos, library, teachers, news & jobs, notifications, purchases, help.
+- **Feels like a mobile app on phones:** app bar, bottom tabs, "More" sheet,
+  page transitions, and installable from the browser (web manifest + app
+  icon generated in the institute's colour). Installing needs HTTPS.
+
+### Verification (15 Dec 2026, local)
+- Backend pytest: **154 passed**.
+- Frontend: `npx tsc --noEmit` clean; `npm run build` passes.
+- Browser tests (puppeteer + Chrome): website 26/26 (desktop + phone + editor),
+  student portal 31/31, mobile-app shell 27/27.
+
+### Known limitations
+- Paid test series / e-books and course videos are not yet purchase- or
+  enrolment-checked on the server.
+- News shows only the latest 5 current-affairs and job items.
+
+---
+
+## Background
+
+Built from the functionality map in
+`~/workspace/your_files/classwalla-clone-functionality-map.md` (explored live
+from adminpanel.classwalla.com on 20 Nov 2026), from the spec in words only:
+no ClassWalla code, images or assets were copied. All UI text is in English.
 
 ## Phase 2 — what was added (20 Nov 2026, local only — not deployed/pushed)
 

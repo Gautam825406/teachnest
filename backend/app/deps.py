@@ -88,8 +88,12 @@ def get_tenant(db: Session, tenant_id: int) -> Tenant:
 
 
 def user_payload(user: User, db: Session) -> dict:
+    from .access import effective_permissions, is_institute_admin
+
     tenant = get_tenant(db, user.tenant_id)
     return {
+        "is_admin": is_institute_admin(user),
+        "permissions": sorted(effective_permissions(db, user)),
         "id": user.id,
         "username": user.username,
         "email": user.email,

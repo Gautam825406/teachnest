@@ -341,7 +341,13 @@ export default function CrudPage(props: CrudPageProps) {
                     <div>
                       <Input type="file" accept={f.accept} onChange={(e) => { const file = e.target.files?.[0]; if (file) void handleFile(f, file); }} />
                       {uploading === f.key && <p className="mt-1 text-xs text-stone-500">Uploading...</p>}
-                      {!!form[f.key] && <p className="mt-1 break-all text-xs text-stone-500">Uploaded: {String(form[f.key])}</p>}
+                      {!!form[f.key] && (f.accept?.startsWith("image/") ? (
+                        <div className="mt-2 flex items-center gap-3">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img src={resolveFileUrl(String(form[f.key]))} alt="" className="h-14 w-14 rounded-lg object-cover ring-1 ring-stone-200 dark:ring-stone-700" />
+                          <Button type="button" variant="ghost" onClick={() => set(f.key, "")}>Remove</Button>
+                        </div>
+                      ) : <p className="mt-1 break-all text-xs text-stone-500">Uploaded: {String(form[f.key])}</p>)}
                     </div>
                   ) : (
                     <Input

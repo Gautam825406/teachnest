@@ -19,7 +19,8 @@ def test_signup_and_login(client):
     assert body["user"]["tenant_name"] == "Test Academy"
     assert len(body["user"]["org_code"]) == 8
     assert body["user"]["org_code"].isupper()
-    assert body["user"]["role"] == "Super Admin"
+    assert body["user"]["role"] == "Admin"
+    assert body["user"]["is_admin"] is True
 
     r2 = client.post("/api/auth/login", json={"username": "testadmin", "password": "Test@1234"})
     assert r2.status_code == 200

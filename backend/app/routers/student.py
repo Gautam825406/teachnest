@@ -854,15 +854,53 @@ def list_scores(
 # ---------- Assignments ----------
 @router.get("/assignments")
 def list_assignments(student: Student = Depends(get_current_student), db: Session = Depends(get_db)):
+    """Assignments for this student, each with the student's own progress:
+    video -> my_submission (latest), test -> my_result. A test assignment
+    aimed at one student (student_id set) is only shown to that student."""
     tid = student.tenant_id
+    videos = db.query(VideoAssignment).filter(VideoAssignment.tenant_id == tid).order_by(VideoAssignment.id.desc()).all()
+    tests = (
+        db.query(TestAssignment)
+        .filter(
+            TestAssignment.tenant_id == tid,
+            (TestAssignment.student_id.is_(None)) | (TestAssignment.student_id == student.id),
+        )
+        .order_by(TestAssignment.id.desc())
+        .all()
+    )
+    subs: dict[int, Submission] = {}
+    for sub in (
+        db.query(Submission)
+        .filter(Submission.tenant_id == tid, Submission.student_id == student.id)
+        .order_by(Submission.id)
+        .all()
+    ):
+        subs[sub.assignment_id] = sub  # latest wins
+    results = {
+        r.test_assignment_id: r
+        for r in db.query(StudentTestAssignment)
+        .filter(StudentTestAssignment.tenant_id == tid, StudentTestAssignment.student_id == student.id)
+        .all()
+    }
+
+    def _sub(v: VideoAssignment):
+        sub = subs.get(v.id)
+        if sub is None:
+            return None
+        return {"status": sub.status, "marks": sub.marks, "feedback": sub.feedback or "", "text": sub.text or "", "submitted_at": sub.created_at.isoformat()}
+
+    def _res(t: TestAssignment):
+        r = results.get(t.id)
+        if r is None:
+            return None
+        return {"status": r.status, "score": r.score, "total_marks": r.total_marks}
+
     return {
         "video_assignments": [
-            VideoAssignmentOut.model_validate(v).model_dump()
-            for v in db.query(VideoAssignment).filter(VideoAssignment.tenant_id == tid).order_by(VideoAssignment.id.desc()).all()
+            {**VideoAssignmentOut.model_validate(v).model_dump(), "my_submission": _sub(v)} for v in videos
         ],
         "test_assignments": [
-            TestAssignmentOut.model_validate(t).model_dump()
-            for t in db.query(TestAssignment).filter(TestAssignment.tenant_id == tid).order_by(TestAssignment.id.desc()).all()
+            {**TestAssignmentOut.model_validate(t).model_dump(), "my_result": _res(t)} for t in tests
         ],
     }
 
@@ -889,9 +927,10 @@ def submit_video_assignment(aid: int, payload: VideoSubmitIn, student: Student =
 @router.post("/assignments/test/{aid}/submit", response_model=StudentTestAssignmentOut)
 def submit_test_assignment(aid: int, student: Student = Depends(get_current_student), db: Session = Depends(get_db)):
     assignment = db.query(TestAssignment).filter(TestAssignment.id == aid, TestAssignment.tenant_id == student.tenant_id).first()
-    if assignment is None:
+    if assignment is None or (assignment.student_id is not None and assignment.student_id != student.id):
         raise HTTPException(status_code=404, detail="Test assignment not found")
     total_marks = 0.0
+    score = 0.0
     if assignment.test_series_id:
         total_marks = sum(
             q.marks
@@ -900,6 +939,20 @@ def submit_test_assignment(aid: int, student: Student = Depends(get_current_stud
                 Question.test_series_id == assignment.test_series_id,
             ).all()
         )
+        # The score is the student's latest graded attempt of that test
+        # (POST /test-series/{id}/attempt), never a client-supplied number.
+        latest = (
+            db.query(Score)
+            .filter(
+                Score.tenant_id == student.tenant_id,
+                Score.student_id == student.id,
+                Score.test_series_id == assignment.test_series_id,
+            )
+            .order_by(Score.id.desc())
+            .first()
+        )
+        if latest is not None:
+            score = latest.score
     existing = (
         db.query(StudentTestAssignment)
         .filter(
@@ -910,7 +963,7 @@ def submit_test_assignment(aid: int, student: Student = Depends(get_current_stud
         .first()
     )
     if existing is not None:
-        existing.score = 0
+        existing.score = score
         existing.total_marks = total_marks
         existing.status = "COMPLETED"
         db.commit()
@@ -920,7 +973,7 @@ def submit_test_assignment(aid: int, student: Student = Depends(get_current_stud
         tenant_id=student.tenant_id,
         test_assignment_id=aid,
         student_id=student.id,
-        score=0,
+        score=score,
         total_marks=total_marks,
         status="COMPLETED",
     )

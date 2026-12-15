@@ -44,6 +44,7 @@ export const NAV: NavGroup[] = [
     group: "STUDENTS & MARKETING",
     items: [
       { label: "Students", href: "/dashboard/students" },
+      { label: "Website", href: "/dashboard/website" },
       { label: "Leads", href: "/dashboard/leads" },
       { label: "Toppers & Reviews", href: "/dashboard/toppers" },
       { label: "App Banners", href: "/dashboard/banners" },

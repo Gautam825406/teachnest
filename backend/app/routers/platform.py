@@ -6,8 +6,10 @@ JWT (deps.get_platform_admin). Tenant-admin and student tokens are
 rejected with 401.
 
 Covers: platform stats, institute onboarding/listing/suspension,
-subscription plans + per-institute subscriptions, and per-institute
-Cashfree status (masked only — full keys are never returned).
+subscription plans + per-institute subscriptions, and each institute's
+Cashfree payment gateway: set / test / remove keys (only the platform admin
+can change them; institutes see a read-only status). Full keys are never
+returned — only a masked app-id preview.
 """
 import json
 from datetime import datetime, timedelta
@@ -34,7 +36,14 @@ from ..permissions import PERMISSIONS, TEACHER_PERMISSIONS
 from ..platform_auth import check_platform_credentials, platform_admin_configured
 from ..schemas import _email_is_plausible
 from ..security import create_platform_token, hash_password
-from ..tenant_cashfree import tenant_cashfree_status
+from ..site_builder import ensure_site
+from ..tenant_cashfree import (
+    CashfreeKeyError,
+    delete_tenant_cashfree,
+    save_tenant_cashfree,
+    tenant_cashfree_status,
+    test_tenant_cashfree,
+)
 from .auth import generate_org_code
 
 router = APIRouter(prefix="/platform", tags=["platform-admin"])
@@ -290,7 +299,7 @@ def create_institute(
         username=payload.admin_username,
         email=payload.email,
         password_hash=hash_password(payload.password),
-        role="Super Admin",
+        role="Admin",
     )
     db.add(user)
     # Same baseline as self-signup: default roles + settings, so the new
@@ -308,6 +317,7 @@ def create_institute(
     ))
     db.commit()
     db.refresh(user)
+    site = ensure_site(db, tenant)  # public website at /s/<slug>, ready to edit
     # NOTE: User has no display-name column, so admin_name is accepted for
     # the onboarding form and echoed here but is not persisted anywhere.
     return {
@@ -317,6 +327,7 @@ def create_institute(
         "admin_username": user.username,
         "admin_name": payload.admin_name,
         "email": user.email,
+        "site_slug": site.slug,
     }
 
 
@@ -341,6 +352,60 @@ def set_institute_status(
     db.commit()
     db.refresh(tenant)
     return {"id": tenant.id, "org_code": tenant.org_code, "suspended": bool(tenant.suspended)}
+
+
+# ---------- 3b. Per-institute payment gateway (Cashfree) ----------
+class InstituteCashfreeIn(BaseModel):
+    app_id: str
+    secret: str
+    environment: str = "sandbox"
+
+
+@router.get("/institutes/{institute_id}/cashfree")
+def get_institute_cashfree(
+    institute_id: int,
+    _admin: dict = Depends(get_platform_admin),
+    db: Session = Depends(get_db),
+):
+    tenant = _get_institute_or_404(db, institute_id)
+    return tenant_cashfree_status(db, tenant.id)
+
+
+@router.put("/institutes/{institute_id}/cashfree")
+def set_institute_cashfree(
+    institute_id: int,
+    payload: InstituteCashfreeIn,
+    _admin: dict = Depends(get_platform_admin),
+    db: Session = Depends(get_db),
+):
+    tenant = _get_institute_or_404(db, institute_id)
+    try:
+        return save_tenant_cashfree(db, tenant.id, payload.app_id, payload.secret, payload.environment)
+    except CashfreeKeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@router.delete("/institutes/{institute_id}/cashfree")
+def remove_institute_cashfree(
+    institute_id: int,
+    _admin: dict = Depends(get_platform_admin),
+    db: Session = Depends(get_db),
+):
+    tenant = _get_institute_or_404(db, institute_id)
+    return delete_tenant_cashfree(db, tenant.id)
+
+
+@router.post("/institutes/{institute_id}/cashfree/test")
+def test_institute_cashfree(
+    institute_id: int,
+    _admin: dict = Depends(get_platform_admin),
+    db: Session = Depends(get_db),
+):
+    tenant = _get_institute_or_404(db, institute_id)
+    result = test_tenant_cashfree(db, tenant.id)
+    if result is None:
+        raise HTTPException(status_code=503, detail="Cashfree not configured")
+    return result
 
 
 # ---------- 4. Plans ----------

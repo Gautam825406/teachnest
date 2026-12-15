@@ -75,3 +75,76 @@ def tenant_cashfree_status(db: Session, tenant_id: int) -> dict:
         "environment": cfg.cashfree_env().lower(),
         "masked_app_id": "",
     }
+
+
+# ---------------------------------------------------------------------------
+# Write/test helpers. Saving and removing keys is done by the platform Super
+# Admin (routers/platform.py); institutes can only read the status and test.
+# ---------------------------------------------------------------------------
+class CashfreeKeyError(ValueError):
+    """Invalid key input (message is safe to show)."""
+
+
+def save_tenant_cashfree(db: Session, tenant_id: int, app_id: str, secret: str, environment: str) -> dict:
+    from datetime import datetime
+
+    from .provider_keys import encrypt_value
+
+    app_id = (app_id or "").strip()
+    secret = (secret or "").strip()
+    environment = (environment or "sandbox").lower()
+    if len(app_id) < 5 or len(secret) < 5:
+        raise CashfreeKeyError("app_id and secret must each be at least 5 characters")
+    if environment not in ("sandbox", "prod"):
+        raise CashfreeKeyError("environment must be sandbox|prod")
+    row = (
+        db.query(TenantCashfreeCredential)
+        .filter(TenantCashfreeCredential.tenant_id == tenant_id)
+        .first()
+    )
+    if row is None:
+        row = TenantCashfreeCredential(tenant_id=tenant_id)
+        db.add(row)
+    row.encrypted_app_id = encrypt_value(app_id)
+    row.encrypted_secret = encrypt_value(secret)
+    row.environment = environment
+    row.updated_at = datetime.utcnow()
+    db.commit()
+    return tenant_cashfree_status(db, tenant_id)
+
+
+def delete_tenant_cashfree(db: Session, tenant_id: int) -> dict:
+    row = (
+        db.query(TenantCashfreeCredential)
+        .filter(TenantCashfreeCredential.tenant_id == tenant_id)
+        .first()
+    )
+    if row is not None:
+        db.delete(row)
+        db.commit()
+    return tenant_cashfree_status(db, tenant_id)
+
+
+def test_tenant_cashfree(db: Session, tenant_id: int) -> dict | None:
+    """Check the tenant's keys WITHOUT creating an order (GET an unknown
+    order: Cashfree answers 404 when the keys are accepted, 401/403 when
+    rejected). Returns None when nothing is configured. Never returns a key."""
+    import httpx
+
+    app_id, secret, env = resolve_tenant_cashfree(db, tenant_id)
+    if not (app_id and secret):
+        return None
+    base = "https://api.cashfree.com/pg" if env == "prod" else "https://sandbox.cashfree.com/pg"
+    try:
+        resp = httpx.get(
+            f"{base}/orders/TEST-KEY-CHECK",
+            headers={"x-api-version": "2023-08-01", "x-client-id": app_id, "x-client-secret": secret},
+            timeout=30,
+        )
+    except Exception as exc:  # HTTPError + InvalidURL/proxy/DNS/SSL failures
+        return {"ok": False, "message": f"Could not reach Cashfree: {exc}"}
+    if resp.status_code == 404:
+        return {"ok": True, "message": "Cashfree keys valid"}
+    if resp.status_code in (401, 403):
+        return {"ok": False, "message": "Cashfree rejected the keys"}
+    return {"ok": False, "message": f"Cashfree returned HTTP {resp.status_code}."}

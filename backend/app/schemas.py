@@ -39,6 +39,10 @@ class UserOut(BaseModel):
     tenant_id: int
     tenant_name: str
     org_code: str
+    # Institute Admin = full control of its own institute; other roles get the
+    # permissions of their Role (see access.py). Used by the UI to hide menus.
+    is_admin: bool = False
+    permissions: list[str] = []
 
 
 class AuthResponse(BaseModel):
@@ -339,6 +343,13 @@ class DashboardStats(BaseModel):
     storage_plan: str
     wallet_balance: float
     payment_gateway: dict
+    # Dashboard v2 (additive): per-day SUCCESS revenue over the selected range
+    # and an all-time order count per status.
+    revenue_series: list[dict] = []
+    order_status_counts: dict[str, int] = {}
+    # False for staff without the "Purchases" permission: earnings, orders,
+    # wallet and revenue figures are zeroed/emptied for them.
+    financials_visible: bool = True
 
 
 # ---------- Phase 2 ----------
@@ -902,10 +913,26 @@ class PaginatedLeads(BaseModel):
     items: list[LeadOut]
     total: int
 
+def _photo_url(v):
+    """Photos must be an uploaded file or an http(s) link (never javascript: etc.)."""
+    if v is None:
+        return v
+    v = str(v).strip()
+    if v and not (v.startswith(("https://", "http://")) or v.startswith("/uploads/")):
+        raise ValueError("Photo must be an uploaded file or an https:// link")
+    return v
+
+
 class TestimonialBase(BaseModel):
     student_name: str
     text: str = ""
     rating: int = 5
+    photo_url: str = ""
+
+    @field_validator("photo_url")
+    @classmethod
+    def _check_photo(cls, v):
+        return _photo_url(v)
 
 
 class TestimonialCreate(TestimonialBase):
@@ -916,6 +943,12 @@ class TestimonialUpdate(BaseModel):
     student_name: str | None = None
     text: str | None = None
     rating: int | None = None
+    photo_url: str | None = None
+
+    @field_validator("photo_url")
+    @classmethod
+    def _check_photo(cls, v):
+        return _photo_url(v)
 
 
 class TestimonialOut(TestimonialBase):
@@ -935,6 +968,12 @@ class TopperBase(BaseModel):
     exam: str = ""
     rank: int = 0
     score: float = 0
+    photo_url: str = ""
+
+    @field_validator("photo_url")
+    @classmethod
+    def _check_photo(cls, v):
+        return _photo_url(v)
 
 
 class TopperCreate(TopperBase):
@@ -947,6 +986,12 @@ class TopperUpdate(BaseModel):
     exam: str | None = None
     rank: int | None = None
     score: float | None = None
+    photo_url: str | None = None
+
+    @field_validator("photo_url")
+    @classmethod
+    def _check_photo(cls, v):
+        return _photo_url(v)
 
 
 class TopperOut(TopperBase):

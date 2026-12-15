@@ -37,7 +37,6 @@ from ..models import (
     ProviderCredential,
     Question,
     Student,
-    TenantCashfreeCredential,
     TestSeries,
     User,
 )
@@ -47,7 +46,8 @@ from ..provider_keys import (
     provider_key_status,
     resolve_provider_key,
 )
-from ..tenant_cashfree import resolve_tenant_cashfree, tenant_cashfree_status
+from ..access import is_institute_admin
+from ..tenant_cashfree import resolve_tenant_cashfree, tenant_cashfree_status, test_tenant_cashfree
 from ..schemas import AIGenerationOut, IntegrationLogOut, PaymentTransactionOut
 
 router = APIRouter(tags=["phase4-integrations"])
@@ -276,7 +276,7 @@ def integrations_status(user: User = Depends(get_current_user), db: Session = De
 
 # ---------- 1b. AI provider keys (admin panel) ----------
 def _require_admin(user: User) -> None:
-    if (user.role or "") not in ("Super Admin", "Admin"):
+    if not is_institute_admin(user):
         raise HTTPException(status_code=403, detail="Only an admin can manage API keys")
 
 
@@ -377,75 +377,31 @@ def get_cashfree_keys(user: User = Depends(get_current_user), db: Session = Depe
     return tenant_cashfree_status(db, user.tenant_id)
 
 
+_GATEWAY_MANAGED = (
+    "Payment gateway keys are managed by the TeachNest platform Super Admin. "
+    "Contact them to connect or change your Cashfree account."
+)
+
+
 @router.put("/integrations/cashfree")
-def save_cashfree_keys(payload: CashfreeKeysIn, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
-    app_id = (payload.app_id or "").strip()
-    secret = (payload.secret or "").strip()
-    environment = (payload.environment or "sandbox").lower()
-    if len(app_id) < 5 or len(secret) < 5:
-        raise HTTPException(status_code=400, detail="app_id and secret must each be at least 5 characters")
-    if environment not in ("sandbox", "prod"):
-        raise HTTPException(status_code=400, detail="environment must be sandbox|prod")
-    row = (
-        db.query(TenantCashfreeCredential)
-        .filter(TenantCashfreeCredential.tenant_id == user.tenant_id)
-        .first()
-    )
-    if row is None:
-        row = TenantCashfreeCredential(tenant_id=user.tenant_id)
-        db.add(row)
-    row.encrypted_app_id = encrypt_value(app_id)
-    row.encrypted_secret = encrypt_value(secret)
-    row.environment = environment
-    row.updated_at = datetime.utcnow()
-    db.commit()
-    db.refresh(row)
-    return tenant_cashfree_status(db, user.tenant_id)
+def save_cashfree_keys(payload: CashfreeKeysIn, user: User = Depends(get_current_user)):
+    # Institutes cannot change gateway keys: see PUT /api/platform/institutes/{id}/cashfree.
+    raise HTTPException(status_code=403, detail=_GATEWAY_MANAGED)
 
 
 @router.delete("/integrations/cashfree")
-def delete_cashfree_keys(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    _require_admin(user)
-    row = (
-        db.query(TenantCashfreeCredential)
-        .filter(TenantCashfreeCredential.tenant_id == user.tenant_id)
-        .first()
-    )
-    if row is not None:
-        db.delete(row)
-        db.commit()
-    return tenant_cashfree_status(db, user.tenant_id)
+def delete_cashfree_keys(user: User = Depends(get_current_user)):
+    raise HTTPException(status_code=403, detail=_GATEWAY_MANAGED)
 
 
 @router.post("/integrations/cashfree/test")
 def test_cashfree_keys(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
-    """Validate the tenant's Cashfree keys WITHOUT creating a real order:
-    GET /pg/orders/TEST-KEY-CHECK. Cashfree answers 404 for the unknown
-    order when the keys are accepted, 401/403 when they are rejected.
-    Never returns a key and never raises 500 for a transport failure."""
+    """Read-only check that the institute's gateway keys work. Never returns a key."""
     _require_admin(user)
-    app_id, secret, env = resolve_tenant_cashfree(db, user.tenant_id)
-    if not (app_id and secret):
+    result = test_tenant_cashfree(db, user.tenant_id)
+    if result is None:
         raise HTTPException(status_code=503, detail="Cashfree not configured")
-    base = "https://api.cashfree.com/pg" if env == "prod" else "https://sandbox.cashfree.com/pg"
-    try:
-        resp = httpx.get(
-            f"{base}/orders/TEST-KEY-CHECK",
-            headers={
-                "x-api-version": "2023-08-01",
-                "x-client-id": app_id,
-                "x-client-secret": secret,
-            },
-            timeout=30,
-        )
-    except Exception as exc:  # HTTPError + InvalidURL/proxy/DNS/SSL failures
-        return {"ok": False, "message": f"Could not reach Cashfree: {exc}"}
-    if resp.status_code == 404:
-        return {"ok": True, "message": "Cashfree keys valid"}
-    if resp.status_code in (401, 403):
-        return {"ok": False, "message": "Cashfree rejected the keys"}
-    return {"ok": False, "message": f"Cashfree returned HTTP {resp.status_code}."}
+    return result
 
 
 # ---------- 2. Cashfree payments (admin) ----------

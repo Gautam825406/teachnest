@@ -9,6 +9,10 @@ export interface AuthUser {
   tenant_id?: number | string;
   tenant_name?: string;
   org_code?: string;
+  /** Institute Admin: full control of its own institute. */
+  is_admin?: boolean;
+  /** Permission names from the user's Role (all of them for an Admin). */
+  permissions?: string[];
 }
 
 export interface DashboardStats {
@@ -25,6 +29,18 @@ export interface DashboardStats {
   storage_plan?: string;
   wallet_balance?: number;
   payment_gateway?: { provider?: string; status?: string; merchant_id?: string };
+  /** Per-day SUCCESS revenue across the selected range (oldest first). */
+  revenue_series?: RevenuePoint[];
+  /** All-time order count per status, e.g. { SUCCESS: 4, PENDING: 1 }. */
+  order_status_counts?: Record<string, number>;
+  /** False for staff without the "Purchases" permission (figures are zeroed). */
+  financials_visible?: boolean;
+}
+
+export interface RevenuePoint {
+  date: string;
+  amount: number;
+  orders: number;
 }
 
 export interface Course {
@@ -825,6 +841,16 @@ export const platformApi = {
       }),
     assignSubscription: (id: number | string, body: { plan_id: number | string; billing_cycle: "monthly" | "yearly"; status: string }) =>
       platformFetch<PlatformSubscription>(`/platform/institutes/${id}/subscription`, { method: "POST", body: JSON.stringify(body) }),
+    /** Payment gateway keys: only the platform Super Admin can change them. */
+    cashfree: {
+      get: (id: number | string) => platformFetch<PlatformCashfreeStatus>(`/platform/institutes/${id}/cashfree`),
+      save: (id: number | string, body: { app_id: string; secret: string; environment: "sandbox" | "prod" }) =>
+        platformFetch<PlatformCashfreeStatus>(`/platform/institutes/${id}/cashfree`, { method: "PUT", body: JSON.stringify(body) }),
+      remove: (id: number | string) =>
+        platformFetch<PlatformCashfreeStatus>(`/platform/institutes/${id}/cashfree`, { method: "DELETE" }),
+      test: (id: number | string) =>
+        platformFetch<{ ok: boolean; message: string }>(`/platform/institutes/${id}/cashfree/test`, { method: "POST" }),
+    },
   },
   plans: {
     list: () => platformFetch<{ plans: PlatformPlan[] } | PlatformPlan[]>("/platform/plans"),

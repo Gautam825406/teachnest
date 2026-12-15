@@ -10,6 +10,7 @@ import {
   BookOpen,
   Briefcase,
   CalendarDays,
+  ChevronDown,
   ClipboardList,
   FileCheck,
   FileText,
@@ -39,10 +40,14 @@ import {
   Video,
   X,
   ScrollText,
+  Globe,
   type LucideIcon,
 } from "lucide-react";
-import { ALL_NAV_ITEMS, NAV } from "@/lib/nav";
-import { clearAuth, getStoredUser, type AuthUser } from "@/lib/api";
+import { ALL_NAV_ITEMS, NAV, type NavItem } from "@/lib/nav";
+
+const NAV_OPEN_KEY = "cw_nav_open";
+import { apiFetch, clearAuth, getStoredUser, type AuthUser } from "@/lib/api";
+import { canOpen } from "@/lib/permissions";
 
 /** One muted icon per nav label. Children reuse the same map in the palette. */
 const NAV_ICONS: Record<string, LucideIcon> = {
@@ -71,6 +76,7 @@ const NAV_ICONS: Record<string, LucideIcon> = {
   "Score Sheet": BarChart3,
   "E-Books": BookMarked,
   Students: GraduationCap,
+  Website: Globe,
   Leads: UserPlus,
   "Toppers & Reviews": Star,
   "App Banners": Image,
@@ -111,9 +117,33 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
+  // Expanded/collapsed state of nav items that have sub-links, keyed by label.
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let saved: Record<string, boolean> = {};
+    try {
+      const parsed = JSON.parse(localStorage.getItem(NAV_OPEN_KEY) || "{}");
+      if (parsed && typeof parsed === "object") saved = parsed;
+    } catch { /* ignore a corrupt value */ }
+    // A group holding the page being loaded starts open, whatever was saved.
+    for (const g of NAV) for (const item of g.items) {
+      if (item.children?.some((c) => window.location.pathname === c.href.split("?")[0])) saved[item.label] = true;
+    }
+    setOpenGroups(saved);
+  }, []);
 
   useEffect(() => {
     setUser(getStoredUser());
+    // Refresh role + permissions from the server: a stored user may predate a
+    // role change (or this field), and the Admin can edit roles at any time.
+    apiFetch<AuthUser>("/auth/me")
+      .then((fresh) => {
+        if (!fresh) return;
+        localStorage.setItem("cw_user", JSON.stringify(fresh));
+        setUser(fresh);
+      })
+      .catch(() => { /* 401 already redirects to login; otherwise keep the stored user */ });
     const saved = localStorage.getItem("cw_theme");
     const isDark = saved ? saved === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
     setDark(isDark);
@@ -136,12 +166,48 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const results = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return ALL_NAV_ITEMS;
-    return ALL_NAV_ITEMS.filter((i) => i.label.toLowerCase().includes(q));
-  }, [query]);
+    const allowedItems = ALL_NAV_ITEMS.filter((i) => !Array.isArray(user?.permissions) || canOpen(user, i.href));
+    if (!q) return allowedItems;
+    return allowedItems.filter((i) => i.label.toLowerCase().includes(q));
+  }, [query, user]);
 
   const logout = () => { clearAuth(); router.push("/login"); };
   const isActive = (href: string) => pathname === href.split("?")[0];
+  // Until the user's permissions are known (first paint, or an old stored
+  // session) nothing is hidden; the backend enforces access either way.
+  const permsKnown = Array.isArray(user?.permissions);
+  const visible = (href: string) => !permsKnown || canOpen(user, href);
+  const nav = useMemo(
+    () =>
+      NAV.map((g) => ({
+        ...g,
+        items: g.items
+          .map((item) => (item.children ? { ...item, children: item.children.filter((c) => visible(c.href)) } : item))
+          .filter((item) => (item.children ? item.children.length > 0 : visible(item.href))),
+      })).filter((g) => g.items.length > 0),
+    [user], // eslint-disable-line react-hooks/exhaustive-deps -- visible() depends only on user
+  );
+  const pageAllowed = visible(pathname);
+  const hasActiveChild = (item: NavItem) => !!item.children?.some((c) => isActive(c.href));
+  // A group is open if the user opened it, or — when they haven't chosen — if it holds the current page.
+  const isOpen = (item: NavItem) => openGroups[item.label] ?? hasActiveChild(item);
+
+  const setGroupOpen = useCallback((label: string, open: boolean) => {
+    setOpenGroups((prev) => {
+      const next = { ...prev, [label]: open };
+      try { localStorage.setItem(NAV_OPEN_KEY, JSON.stringify(next)); } catch { /* storage full or blocked */ }
+      return next;
+    });
+  }, []);
+
+  // Navigating into a group (e.g. via Quick find) always reveals it, so the current page is never hidden.
+  useEffect(() => {
+    for (const g of NAV) for (const item of g.items) {
+      if (item.children?.some((c) => pathname === c.href.split("?")[0]) && openGroups[item.label] === false) {
+        setGroupOpen(item.label, true);
+      }
+    }
+  }, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps -- run on navigation only
 
   const navLinkClass = (active: boolean) =>
     `relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13.5px] transition-all duration-200 ${
@@ -167,25 +233,41 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <nav className="flex-1 px-3 pb-4">
-        {NAV.map((g) => (
+        {nav.map((g) => (
           <div key={g.group} className="mt-4 first:mt-2">
             <p className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-stone-400 dark:text-stone-500">{g.group}</p>
             {g.items.map((item) => {
               const Icon = NAV_ICONS[item.label] ?? LayoutDashboard;
               const active = isActive(item.href);
-              return (
-                <div key={item.href + item.label}>
-                  <Link
-                    href={item.href}
-                    onClick={() => setDrawer(false)}
-                    className={navLinkClass(active)}
-                    aria-current={active ? "page" : undefined}
-                  >
-                    <span aria-hidden className={`absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-brand-600 transition-all duration-200 ${active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0"}`} />
-                    <Icon size={16} className={active ? "shrink-0 text-brand-700 dark:text-brand-200" : "shrink-0 text-stone-500 dark:text-stone-400"} />
-                    <span className="truncate">{item.label}</span>
-                  </Link>
-                  {item.children && (
+              if (item.children) {
+                const open = isOpen(item);
+                const inGroup = hasActiveChild(item);
+                const panelId = `nav-group-${item.label.replace(/\W+/g, "-").toLowerCase()}`;
+                return (
+                  <div key={item.href + item.label}>
+                    <button
+                      type="button"
+                      onClick={() => setGroupOpen(item.label, !open)}
+                      aria-expanded={open}
+                      aria-controls={panelId}
+                      className={`relative flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-[13.5px] transition-all duration-200 hover:bg-stone-100 dark:hover:bg-stone-800 ${
+                        inGroup ? "font-medium text-brand-700 dark:text-brand-200" : "text-stone-700 dark:text-stone-300"
+                      }`}
+                    >
+                      <Icon size={16} className={inGroup ? "shrink-0 text-brand-700 dark:text-brand-200" : "shrink-0 text-stone-500 dark:text-stone-400"} />
+                      <span className="truncate">{item.label}</span>
+                      <ChevronDown
+                        size={15}
+                        aria-hidden
+                        className={`ml-auto shrink-0 text-stone-400 transition-transform duration-200 dark:text-stone-500 ${open ? "rotate-0" : "-rotate-90"}`}
+                      />
+                    </button>
+                    {/* grid-rows 0fr→1fr animates height; visibility keeps hidden links out of the Tab order. */}
+                    <div
+                      id={panelId}
+                      className={`grid transition-[grid-template-rows,visibility] duration-200 ease-out ${open ? "visible grid-rows-[1fr]" : "invisible grid-rows-[0fr]"}`}
+                    >
+                      <div className="overflow-hidden">
                     <div className="mb-1 ml-[22px] border-l border-stone-200 pl-3 dark:border-stone-800">
                       {item.children.map((child) => {
                         const childActive = isActive(child.href);
@@ -207,8 +289,23 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                         );
                       })}
                     </div>
-                  )}
-                </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+              return (
+                <Link
+                  key={item.href + item.label}
+                  href={item.href}
+                  onClick={() => setDrawer(false)}
+                  className={navLinkClass(active)}
+                  aria-current={active ? "page" : undefined}
+                >
+                  <span aria-hidden className={`absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-brand-600 transition-all duration-200 ${active ? "scale-y-100 opacity-100" : "scale-y-50 opacity-0"}`} />
+                  <Icon size={16} className={active ? "shrink-0 text-brand-700 dark:text-brand-200" : "shrink-0 text-stone-500 dark:text-stone-400"} />
+                  <span className="truncate">{item.label}</span>
+                </Link>
               );
             })}
           </div>
@@ -293,7 +390,22 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="flex-1 px-4 py-6 sm:px-6">
-          <div className="mx-auto w-full max-w-[1200px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1200px]">
+            {pageAllowed ? (
+              children
+            ) : (
+              <div className="mx-auto mt-10 max-w-md rounded-xl border border-stone-200 bg-white p-8 text-center shadow-sm dark:border-stone-800 dark:bg-stone-900" role="alert">
+                <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400">
+                  <ShieldCheck size={20} aria-hidden />
+                </span>
+                <h1 className="mt-4 text-lg font-semibold text-stone-900 dark:text-stone-100">You don&apos;t have access to this page</h1>
+                <p className="mt-1.5 text-[13px] text-stone-500 dark:text-stone-400">
+                  Your role ({user?.role || "unknown"}) doesn&apos;t include the permission this page needs. Ask your institute Admin to update your role on the Roles page.
+                </p>
+                <Link href="/dashboard" className="mt-5 inline-flex h-9 items-center rounded-lg bg-brand-700 px-4 text-sm font-medium text-white hover:bg-brand-800">Back to dashboard</Link>
+              </div>
+            )}
+          </div>
         </main>
 
         <footer className="border-t border-stone-200 px-4 py-4 text-center text-[12px] text-stone-400 dark:border-stone-800 dark:text-stone-500">

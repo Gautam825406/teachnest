@@ -14,6 +14,7 @@ import pytest
 
 from app.database import SessionLocal
 from app.models import (
+    InstituteSite,
     Role,
     Settings,
     Student,
@@ -52,6 +53,7 @@ def _clean_platform_state():
             db.query(Student).filter(Student.tenant_id == tenant.id).delete()
             db.query(Settings).filter(Settings.tenant_id == tenant.id).delete()
             db.query(Role).filter(Role.tenant_id == tenant.id).delete()
+            db.query(InstituteSite).filter(InstituteSite.tenant_id == tenant.id).delete()
             db.delete(tenant)
         db.commit()
     finally:
@@ -156,7 +158,7 @@ def test_create_institute_returns_org_code_and_creates_tenant_and_admin(client, 
         assert tenant.org_code == created["org_code"]
         admin = db.query(User).filter(User.tenant_id == tenant.id, User.username == "ptadmin").first()
         assert admin is not None
-        assert admin.role == "Super Admin"
+        assert admin.role == "Admin"
     finally:
         db.close()
 
@@ -401,18 +403,41 @@ def test_stats_reflect_institute_and_revenue(client, monkeypatch, admin_headers)
     assert after["total_revenue"] > 0  # demo seed has SUCCESS orders
 
 
-# ---------- Per-tenant Cashfree ----------
+# ---------- Per-tenant Cashfree (managed by the platform Super Admin) ----------
+def _demo_tenant_id() -> int:
+    db = SessionLocal()
+    try:
+        return db.query(Tenant).filter(Tenant.org_code == "DEMO0001").one().id
+    finally:
+        db.close()
+
+
+def _save_demo_cashfree(client, monkeypatch):
+    """Save test keys for Demo Academy the only way now allowed: as platform admin."""
+    headers = _platform_headers(client, monkeypatch)
+    r = client.put(
+        f"/api/platform/institutes/{_demo_tenant_id()}/cashfree",
+        json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "sandbox"},
+        headers=headers,
+    )
+    assert r.status_code == 200, r.text
+    return headers
+
+
 def test_cashfree_save_get_masked_only(client, admin_headers, monkeypatch):
     monkeypatch.delenv("CASHFREE_APP_ID", raising=False)
     monkeypatch.delenv("CASHFREE_SECRET_KEY", raising=False)
-    r = client.get("/api/integrations/cashfree", headers=admin_headers)
+    tid = _demo_tenant_id()
+    platform = _platform_headers(client, monkeypatch)
+
+    r = client.get(f"/api/platform/institutes/{tid}/cashfree", headers=platform)
     assert r.status_code == 200, r.text
     assert r.json() == {"configured": False, "source": "none", "environment": "sandbox", "masked_app_id": ""}
 
     r = client.put(
-        "/api/integrations/cashfree",
+        f"/api/platform/institutes/{tid}/cashfree",
         json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "sandbox"},
-        headers=admin_headers,
+        headers=platform,
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -422,18 +447,46 @@ def test_cashfree_save_get_masked_only(client, admin_headers, monkeypatch):
     assert TEST_CF_APP_ID not in r.text  # full app id never returned
     assert TEST_CF_SECRET not in r.text  # full secret never returned
 
+    # The institute Admin sees the same status, read-only and masked.
     r = client.get("/api/integrations/cashfree", headers=admin_headers)
+    assert r.status_code == 200, r.text
     assert r.json()["masked_app_id"] == "test...2345"
     assert TEST_CF_APP_ID not in r.text
     assert TEST_CF_SECRET not in r.text
 
     # Short values rejected; bad environment rejected.
-    assert client.put("/api/integrations/cashfree", json={"app_id": "ab", "secret": TEST_CF_SECRET}, headers=admin_headers).status_code == 400
-    assert client.put("/api/integrations/cashfree", json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "live"}, headers=admin_headers).status_code == 400
+    assert client.put(f"/api/platform/institutes/{tid}/cashfree", json={"app_id": "ab", "secret": TEST_CF_SECRET}, headers=platform).status_code == 400
+    assert client.put(f"/api/platform/institutes/{tid}/cashfree", json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "live"}, headers=platform).status_code == 400
+    # Unknown institute: 404.
+    assert client.put("/api/platform/institutes/999999/cashfree", json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET}, headers=platform).status_code == 404
 
-    r = client.delete("/api/integrations/cashfree", headers=admin_headers)
+    r = client.delete(f"/api/platform/institutes/{tid}/cashfree", headers=platform)
     assert r.status_code == 200, r.text
     assert r.json()["configured"] is False
+
+
+def test_institute_admin_cannot_change_gateway_keys(client, admin_headers, monkeypatch):
+    """Gateway keys are platform-managed: institute writes are refused and change nothing."""
+    monkeypatch.delenv("CASHFREE_APP_ID", raising=False)
+    monkeypatch.delenv("CASHFREE_SECRET_KEY", raising=False)
+    r = client.put(
+        "/api/integrations/cashfree",
+        json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "sandbox"},
+        headers=admin_headers,
+    )
+    assert r.status_code == 403
+    assert "Super Admin" in r.json()["detail"]
+    assert client.get("/api/integrations/cashfree", headers=admin_headers).json()["configured"] is False
+
+    _save_demo_cashfree(client, monkeypatch)
+    assert client.delete("/api/integrations/cashfree", headers=admin_headers).status_code == 403
+    assert client.get("/api/integrations/cashfree", headers=admin_headers).json()["configured"] is True
+    # Institute tokens cannot reach the platform endpoints either.
+    assert client.put(
+        f"/api/platform/institutes/{_demo_tenant_id()}/cashfree",
+        json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET},
+        headers=admin_headers,
+    ).status_code == 401
 
 
 def test_cashfree_test_endpoint_mocked(client, admin_headers, monkeypatch):
@@ -444,18 +497,16 @@ def test_cashfree_test_endpoint_mocked(client, admin_headers, monkeypatch):
     # No keys at all: honest 503.
     assert client.post("/api/integrations/cashfree/test", headers=admin_headers).status_code == 503
 
-    client.put(
-        "/api/integrations/cashfree",
-        json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "sandbox"},
-        headers=admin_headers,
-    )
+    platform = _save_demo_cashfree(client, monkeypatch)
+    platform_test = f"/api/platform/institutes/{_demo_tenant_id()}/cashfree/test"
     monkeypatch.setattr(integ.httpx, "get", lambda *a, **k: _FakeResp(404, {"message": "Order not found"}))
-    r = client.post("/api/integrations/cashfree/test", headers=admin_headers)
-    assert r.status_code == 200, r.text
-    assert r.json() == {"ok": True, "message": "Cashfree keys valid"}
+    for url, headers in (("/api/integrations/cashfree/test", admin_headers), (platform_test, platform)):
+        r = client.post(url, headers=headers)
+        assert r.status_code == 200, r.text
+        assert r.json() == {"ok": True, "message": "Cashfree keys valid"}
 
     monkeypatch.setattr(integ.httpx, "get", lambda *a, **k: _FakeResp(401, {"message": "Unauthorized"}))
-    r = client.post("/api/integrations/cashfree/test", headers=admin_headers)
+    r = client.post(platform_test, headers=platform)
     assert r.status_code == 200, r.text
     assert r.json() == {"ok": False, "message": "Cashfree rejected the keys"}
 
@@ -519,11 +570,7 @@ def test_student_create_order_prefers_tenant_keys(client, admin_headers, monkeyp
     monkeypatch.setenv("CASHFREE_APP_ID", TEST_ENV_APP_ID)
     monkeypatch.setenv("CASHFREE_SECRET_KEY", TEST_ENV_SECRET)
     monkeypatch.setenv("CASHFREE_ENV", "SANDBOX")
-    client.put(
-        "/api/integrations/cashfree",
-        json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "sandbox"},
-        headers=admin_headers,
-    )
+    _save_demo_cashfree(client, monkeypatch)
     seen: dict = {}
 
     def _capture(url, headers=None, json=None, timeout=None):
@@ -570,11 +617,7 @@ def test_webhook_uses_tenant_secret(client, admin_headers, monkeypatch):
     assert _post_webhook(TEST_ENV_SECRET).status_code == 200
 
     # Save tenant keys: env-signed webhook must now fail, tenant-signed pass.
-    client.put(
-        "/api/integrations/cashfree",
-        json={"app_id": TEST_CF_APP_ID, "secret": TEST_CF_SECRET, "environment": "sandbox"},
-        headers=admin_headers,
-    )
+    _save_demo_cashfree(client, monkeypatch)
     assert _post_webhook(TEST_ENV_SECRET).status_code == 401
     r = _post_webhook(TEST_CF_SECRET)
     assert r.status_code == 200, r.text
